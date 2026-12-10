@@ -199,3 +199,20 @@ test('een eerder bewaarde aanrader krijgt ontbrekende bereiding zonder eigen vel
   await expect(modal.getByText('Kook de rijst.')).toBeVisible();
   await expect(modal.getByLabel('Beoordeling')).toHaveValue('5');
 });
+
+test('de zes oorspronkelijke recepten hebben beeld en een eigen foto gaat voor', async ({ page }) => {
+  await page.goto('recepten/');
+  const images = page.locator('article img[src="./eigen-receptbeelden.webp"]');
+  await expect(images).toHaveCount(6);
+  const card = page.getByRole('article').filter({ hasText: 'Panang fried chicken' });
+  await card.getByRole('button', { name: 'Bekijk recept' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('img')).toHaveAttribute('src', './eigen-receptbeelden.webp');
+  await dialog.getByRole('button', { name: 'Bewerken' }).click();
+  await dialog.getByLabel('Eigen foto').setInputFiles(new URL('../recepten/icons/recepten-192.png', import.meta.url).pathname);
+  await dialog.getByRole('button', { name: 'Bewaren', exact: true }).click();
+  await expect(card.getByRole('img')).toHaveAttribute('src', /^data:image\/jpeg;base64,/);
+  await expect(images).toHaveCount(5);
+  await page.reload();
+  await expect(card.getByRole('img')).toHaveAttribute('src', /^data:image\/jpeg;base64,/);
+});
