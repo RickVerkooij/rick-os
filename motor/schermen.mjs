@@ -1,3 +1,4 @@
+import { groupTasks } from './onderhoud.mjs';
 import { categories, checklists, quoteLines, sources } from './gegevens.mjs';
 import { byDate, daysBetween, expenses, fixedForecast, fuelSummary, mileage, moneySum, nextCharge, plusDays, sum, taskStatus, today, tyrePosition } from './rekenen.mjs';
 
@@ -122,18 +123,25 @@ export function maintenance(state, find, historyFilter = '') {
     [row.title, row.provider, row.products, row.notes, ...row.tasks.map(name)].join(' ').toLowerCase().includes(query));
   return `${heading('Onderhoud', button('+ Registreren', 'edit', 'maintenance', primary))}
     <section class="panel"><div class="actions">${button('Ketting reinigen', 'quick', 'reinigen')}${button('Ketting smeren', 'quick', 'smeren')}</div></section>
-    ${heading('Onderhoudsschema', button('+ Eigen taak', 'edit', 'tasks'))}
-    <p class="quiet">Termijnen met bronvermelding volgen de handleiding. Eigen intervallen kun je aanpassen. Een offerte telt pas mee nadat je haar bevestigt.</p>
-    ${state.tasks.map(task => {
-      const row = taskStatus(state, task);
-      return panel(details(`<span>${esc(task.name)}</span>${badge(row.status)}`, `<p>${esc(task.why)}</p>
-        <dl><dt>Laatst uitgevoerd</dt><dd>${row.last ? date(row.last.date) + ' · ' + measurement(row.last.km,'km') : 'Onbekend'}</dd>
-        <dt>Opnieuw nodig</dt><dd>${row.dueDate ? date(row.dueDate) : 'Geen datum'} · ${row.dueKm !== null ? measurement(row.dueKm,'km') : 'Geen kilometergrens'}</dd>
-        <dt>Resterend</dt><dd>${measurement(row.remainingDays,'dagen')} · ${measurement(row.remainingKm,'km')}</dd>
-        <dt>Interval</dt><dd>${task.intervalSource === 'honda' ? 'Honda · ' + sourceLink('honda') : task.km || task.days ? 'Eigen instelling' : 'Nog geen bevestigd interval'}</dd></dl>
-        <p>${sourceLink('honda')}</p>
-        <div class="actions">${button('Interval instellen', 'edit', 'tasks:' + task.id)}</div>`));
-    }).join('')}
+    ${heading('Honda-onderhoudsschema')}
+    ${panel(`<p>Voor de Europese CB500F uit 2020 zijn de originele tabel en symbolen nog niet geverifieerd.</p><p>${sourceLink('honda')} · ${sourceLink('manual')}</p>`)}
+    ${heading('Persoonlijk preventief onderhoud', button('+ Eigen taak', 'edit', 'tasks'))}
+    <p class="quiet">Eigen intervallen tellen vanaf de laatste bevestigde uitvoering. Bij een termijn in dagen én kilometers geldt de eerst bereikte grens.</p>
+    <div class="actions">${button(state.settings.winterStart ? 'Winterstalling beëindigen' : 'Winterstalling starten', 'winter-storage')}</div>
+    ${groupTasks(state.tasks).map(([category, tasks]) => panel(details(
+      `<span>${category}</span><small class="quiet"> · ${tasks.length}</small>`,
+      tasks.map(task => {
+        const row = taskStatus(state, task);
+        const interval = [task.km && measurement(task.km,'km'), task.days && measurement(task.days,'dagen')].filter(Boolean).join(' of ');
+        return `<details class="maintenance-task"><summary><span>${esc(task.name)}</span>${badge(row.status)}</summary>
+          <p>${esc(task.why)}</p>
+          <dl><dt>Eigen interval</dt><dd>${interval || 'Geen interval ingesteld'}</dd>
+          <dt>Laatst geregistreerd</dt><dd>${row.last ? date(row.last.date) + ' · ' + measurement(row.last.km,'km') : 'Onbekend'}</dd>
+          <dt>Opnieuw nodig</dt><dd>${[row.dueDate && date(row.dueDate), row.dueKm !== null && measurement(row.dueKm,'km')].filter(Boolean).join(' of ') || 'Nog niet berekenbaar'}</dd>
+          <dt>Resterend</dt><dd>${[row.remainingDays !== null && measurement(row.remainingDays,'dagen'), row.remainingKm !== null && measurement(row.remainingKm,'km')].filter(Boolean).join(' · ') || 'Onbekend'}</dd></dl>
+          <div class="actions">${button('Interval instellen', 'edit', 'tasks:' + task.id)}${button('Uitgevoerd registreren', 'log-task', task.id)}</div></details>`;
+      }).join('')
+    ))).join('')}
     ${heading('Historie')}
     <div class="fields"><label class="search">Zoek in historie<input type="search" id="search" value="${esc(find)}" placeholder="Garage, taak of onderdeel"></label>
     <label>Status<select id="history-filter">

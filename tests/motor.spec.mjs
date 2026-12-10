@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { seed } from '../motor/gegevens.mjs';
+import { groupTasks, withMaintenanceDefaults } from '../motor/onderhoud.mjs';
 import { expenses, fixedForecast, fuelSummary, mileage, moneySum, nextCharge, taskStatus, tyrePosition, dotDate, today } from '../motor/rekenen.mjs';
 
 test('Motor · offerte, bandhistorie, vervaldatum en vaste kosten', () => {
@@ -139,4 +140,53 @@ test('Motor · afdruk bevat standaard geen prijzen of verzekeringsgegevens', asy
   expect(printed).toContain('12.325 km');
   expect(printed).not.toContain('Centraal Beheer');
   expect(printed).not.toContain('€');
+});
+
+test('Motor · persoonlijke onderhoudsintervallen, bestaande instellingen en winterstalling', () => {
+  const legacy = seed();
+  legacy.tasks.find(task => task.id === 'reinigen').km = 750;
+  legacy.tasks.find(task => task.id === 'wassen').intervalSource = 'eigen';
+  const state = withMaintenanceDefaults(legacy);
+  const task = id => state.tasks.find(item => item.id === id);
+  expect(task('smeren').km).toBe(500);
+  expect(task('reinigen').km).toBe(750);
+  expect(task('wassen').days).toBeNull();
+  expect(task('profiel').days).toBe(30);
+  expect(withMaintenanceDefaults(state)).toBe(state);
+  expect(groupTasks(state.tasks).flatMap(([, tasks]) => tasks)).toHaveLength(state.tasks.length);
+  expect(taskStatus(state, task('smeren'), '2026-10-01').dueKm).toBeNull();
+  state.maintenance[0].confirmed = true;
+  state.maintenance.push({ date:'2026-09-30', km:null, confirmed:true, tasks:['smeren'] });
+  expect(taskStatus(state, task('smeren'), '2026-10-01').dueKm).toBe(12825);
+  state.tyres[0].measurements.push({ date:'2026-10-02', profile:5 });
+  expect(taskStatus(state, task('profiel'), '2026-10-05').dueDate).toBeNull();
+  state.tyres[1].measurements.push({ date:'2026-10-03', profile:6 });
+  expect(taskStatus(state, task('profiel'), '2026-10-05').dueDate).toBe('2026-11-01');
+  expect(taskStatus(state, task('accu-winter'), '2026-12-01').dueDate).toBeNull();
+  state.settings.winterStart = '2026-11-15';
+  expect(taskStatus(state, task('accu-winter'), '2026-12-01').dueDate).toBe('2026-12-15');
+  state.maintenance.push({ date:'2026-12-01', confirmed:true, tasks:['accu-winter'] });
+  expect(taskStatus(state, task('accu-winter'), '2026-12-02').dueDate).toBe('2026-12-31');
+});
+
+test('Motor · ingeklapte groepen en aanpasbaar interval op het onderhoudsscherm', async ({ page }) => {
+  await page.goto('motor/');
+  await page.getByRole('navigation').getByRole('button', { name:'Onderhoud' }).click();
+  const group = page.locator('summary').filter({ hasText:'Ketting en aandrijving' }).first();
+  const lube = page.locator('summary').filter({ hasText:'Ketting smeren' }).first();
+  await expect(lube).toBeHidden();
+  await group.click();
+  await lube.click();
+  await page.getByRole('button', { name:'Interval instellen' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Interval in kilometers')).toHaveValue('500');
+  await dialog.getByLabel('Interval in kilometers').fill('650');
+  await dialog.getByRole('button', { name:'Opslaan' }).click();
+  await expect(dialog).toBeHidden();
+  await group.click();
+  await lube.click();
+  await expect(page.getByText('650 km', { exact:true })).toBeVisible();
+  await page.getByRole('button', { name:'Uitgevoerd registreren' }).click();
+  await expect(dialog.getByLabel('Naam onderhoud')).toHaveValue('Ketting smeren');
+  await expect(dialog.getByRole('checkbox', { name:'Ketting smeren' })).toBeChecked();
 });
