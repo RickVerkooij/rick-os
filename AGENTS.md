@@ -17,3 +17,21 @@ Rick OS is het ontwikkelplatform voor zelfstandige iPhone-webapps. Elke app is r
 Gebruik `recepten/` als voorbeeld. Bewaar per app de HTML, scripts, stijlen, iconen, het manifest en de serviceworker in de eigen map. Kies een unieke opslagnaam per app, omdat GitHub Pages-apps op hetzelfde domein browseropslag delen. Als een serviceworker boven de appmappen actief is, beperk zijn fetch-afhandeling tot de bestanden van het platform zelf.
 
 De bestaande app staat op `/rick-os/recepten/`. Gebruik voor toekomstige apps de mappen `motor/`, `hardlopen/`, `sportschool/`, `aandelen/`, `notities/` en `voetbal/`. Voeg een map toe zodra de app wordt gebouwd.
+
+## Van opdracht naar publicatie
+
+1. Werk vanaf de actuele `origin/main` in een eigen `codex/<onderwerp>`-branch. Maak per opdracht één pull request voor de geteste wijziging.
+2. Schrijf bij een nieuwe app een test voor de belangrijkste gebruikershandeling. Voeg bij opslagwijzigingen regressietests toe die fictieve gegevens uit ondersteunde oude formaten laden en controleren op behoud na herladen, migratie en indien van toepassing import en export. Houd migraties idempotent en zorg dat een teruggedraaide versie bestaande gegevens kan lezen of veilig behoudt.
+3. Stage de bestanden en draai `npm ci`, `npx playwright install chromium`, `npm run build` en `npm test`. De build neemt alleen publieke rootbestanden en toegestane bestanden uit appmappen met een `manifest.webmanifest` op. Elke nieuwe PWA krijgt automatisch een test voor de route, installatiebestanden, eigen scope en offline start.
+4. Commit na succesvolle tests. Roep `scripts/open-pr.sh 'Korte titel' /pad/naar/beschrijving.md` aan om de branch te pushen, een reviewklare PR aan te maken of te hergebruiken en squash-auto-merge te activeren. Gebruik de bestaande GitHub-aanmelding van Codex. Het script controleert eerst of `main` de verplichte Actions-check afdwingt. Vermeld in de PR wat is getest en welke opslag- of cacheversies wijzigen.
+5. Volg de PR-checks tot de merge en daarna de GitHub Pages-workflow tot de publicatiecheck. Los fouten op dezelfde branch op. Als `main` intussen is gewijzigd, werk de PR-branch bij en laat de tests opnieuw lopen. De productieversie staat in `/rick-os/versie.json` als Git-commit. GitHub Actions publiceert uitsluitend vanaf `main`.
+
+### Eenmalige GitHub-instellingen
+
+- Schakel **Allow auto-merge** en squash-merges in. Maak een actieve branch-ruleset voor `main` zonder bypass. Vereis een pull request zonder verplichte menselijke goedkeuring, blokkeer verwijderen en force-pushen, en vereis de statuscheck **Rick OS-controles** van **GitHub Actions**. Vink ook aan dat branches vóór de merge bijgewerkt moeten zijn.
+- Kies **Settings → Pages → Source → GitHub Actions**. Beperk de deploymentomgeving `github-pages` tot `main`.
+
+### Gegevens en terugdraaien
+
+- Houd gebruikersgegevens lokaal en gebruik in tests alleen fictieve voorbeelden. De CI scant Git-geschiedenis met Gitleaks en verbergt gematchte waarden in logs. Houd geheimen ook buiten frontendcode, statische bestanden, testuitvoer en PR-teksten. Een PWA kan geen privésleutel veilig bevatten. Gebruik voor diensten met een vereiste geheime sleutel een afzonderlijke servercomponent met afgeschermde geheimen.
+- Zoek bij een terugdraaiing de gewenste versie op via GitHub Pages-deployments of `versie.json`. Maak op een nieuwe branch vanaf `main` een `git revert` van de betreffende squash-commit. Behoud compatibele opslag en controleer de serviceworker-cacheversie. Laat dezelfde tests en auto-merge lopen. De revert krijgt een eigen commit en wordt als nieuwe versie gepubliceerd.
