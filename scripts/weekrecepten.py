@@ -17,6 +17,8 @@ from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
+from recepttaal import UNITS, localize, model_translate
+
 BOOK = "https://en.wikibooks.org"
 COMMONS = "https://commons.wikimedia.org"
 LIVE = "https://rickverkooij.github.io/rick-os/recepten"
@@ -119,20 +121,20 @@ def plain(value):
 
 
 FRACTIONS = dict(zip("½⅓⅔¼¾⅛⅜⅝⅞", ["1/2", "1/3", "2/3", "1/4", "3/4", "1/8", "3/8", "5/8", "7/8"]))
-UNIT = r"(kilograms?|kg|grams?|g|millilit(?:ers?|res?)|ml|lit(?:ers?|res?)|l|cups?|tablespoons?|tbsp\.?|teaspoons?|tsp\.?|pounds?|lbs?\.?|ounces?|oz\.?)"
+
 
 
 def ingredient(line):
     normalized = re.sub(r"(\d)([½⅓⅔¼¾⅛⅜⅝⅞])", r"\1 \2", line)
     normalized = "".join(FRACTIONS.get(char, char) for char in normalized)
-    match = re.match(rf"^(\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?)\s*({UNIT})?\s+(.+)$", normalized, flags=re.I)
-    if not match or re.match(r"^[-–]|^to \d", match[4]):
+    match = re.match(rf"^(\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?)\s*({UNITS})?\s+(.+)$", normalized, flags=re.I)
+    if not match or re.match(r"^[-–]|^to \d", match[3]):
         return [None, "", line]
     try:
         quantity = sum(float(Fraction(part)) for part in match[1].split())
     except (ValueError, ZeroDivisionError):
         return [None, "", line]
-    return [quantity, match[2] or "", match[4]] if 0 < quantity < 10_000 else [None, "", line]
+    return [quantity, match[2] or "", match[3]] if 0 < quantity < 10_000 else [None, "", line]
 
 
 # Rekenprijzen in EUR per kg/l/stuk voor een grove boodschappenraming.
@@ -326,7 +328,7 @@ def generate(output, force=False):
     history = previous.get("history", [])[-51:]
     seen = {key for entry in history[-8:] for key in entry["ids"]}
     seen.update(item["id"] for item in previous.get("recipes", []))
-    used_names = {item["title"].casefold() for item in previous.get("recipes", [])}
+    used_names = {item.get("source", {}).get("original", {}).get("title", item["title"]).casefold() for item in previous.get("recipes", [])}
     checked = set(seen)
     recipes = []
 
@@ -374,7 +376,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
-    feed = generate(args.output, args.force)
+    feed = localize(generate(args.output, args.force), model_translate)
     (args.output / "weekaanbod.json").write_text(json.dumps(feed, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"{len(feed['recipes'])} recepten voor de week van {feed['week']}")
 

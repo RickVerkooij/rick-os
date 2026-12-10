@@ -75,6 +75,24 @@ function action(text, name, id = '', extra = '') {
   return `<button type="button" data-action="${name}" data-id="${esc(id)}" ${extra}>${text}</button>`;
 }
 
+function upgradeSavedRecipes() {
+  const available = new Map((feed?.recipes || []).map(recipe => [recipe.id, recipe]));
+  let changed = false;
+  const recipes = db.recipes.map(recipe => {
+    const translated = available.get(recipe.id);
+    const original = translated?.source?.original;
+    if (!original || recipe.source?.language === 'nl' || recipe.source?.url !== translated.source.url) return recipe;
+    const updates = {};
+    for (const field of ['title', 'ingredients', 'steps']) {
+      if (JSON.stringify(recipe[field]) === JSON.stringify(original[field])) updates[field] = translated[field];
+    }
+    if (!Object.keys(updates).length) return recipe;
+    changed = true;
+    return { ...recipe, ...updates, source: { ...recipe.source, language: 'nl' } };
+  });
+  if (changed) update({ ...db, recipes });
+}
+
 async function refreshFeed() {
   if (loading) return;
   loading = true;
@@ -86,12 +104,13 @@ async function refreshFeed() {
     if (typeof next.week === 'string' && Array.isArray(next.recipes)) {
       feed = { ...next, recipes: next.recipes.filter(recipe => isRecipe(recipe) &&
         safeWikiURL(recipe.source?.url, 'en.wikibooks.org') && localPhoto(recipe)) };
+      upgradeSavedRecipes();
     }
   } catch (error) {
     console.debug('Weekaanbod tijdelijk onbereikbaar', error);
   } finally {
     loading = false;
-    if (tab === 'Nieuw') render();
+    if (tab === 'Nieuw' || tab === 'Mijn recepten') render();
   }
 }
 
@@ -224,7 +243,9 @@ function details() {
   $('modal').innerHTML = `<div class="section-head"><h2>${esc(recipe.title)}</h2>${action('Sluiten', 'close')}</div>
     <p class="meta">${cost(recipe)} · ${duration(recipe)}${recipe.n && recipe.price !== null ? ` · ca. ${money.format(recipe.price * portions)} totaal` : ''}</p>
     ${credits(recipe)}
-    ${recipe.source ? '<p class="muted">Bronrecept in het Engels. De tekstindeling is aangepast. Aantallen en tijden staan erbij wanneer de bron ze vermeldt. Een bedrag is een modelraming, geen winkelprijs.</p>' : ''}
+    ${recipe.source ? `<p class="muted">${recipe.source.language === 'nl'
+      ? 'Automatisch vertaald naar het Nederlands. Omgerekende maten zijn afgerond.'
+      : 'Origineel recept in het Engels.'} Een bedrag is een modelraming.</p>` : ''}
     <div class="actions">${recipe.n ? `${action('−', 'portion-down', '', 'aria-label="Minder porties"')}<strong>${portions} personen</strong>${action('+', 'portion-up', '', 'aria-label="Meer porties"')}` : '<span>Geen porties vermeld bij de bron</span>'}</div>
     <h3>Ingrediënten</h3>
     ${recipe.ingredients.map(ingredient => `<label class="check"><input type="checkbox"> ${esc(ingredientText(ingredient, recipe))}</label>`).join('')}
@@ -416,4 +437,5 @@ document.addEventListener('submit', event => {
 });
 
 render();
+if (db.recipes.some(recipe => recipe.source && recipe.source.language !== 'nl')) void refreshFeed();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.error);
