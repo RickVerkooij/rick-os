@@ -17,6 +17,8 @@ from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
 
+from kookversies import complete
+
 LIVE = "https://rickverkooij.github.io/rick-os/recepten/weekaanbod.json"
 AGENT = "RickOSWeekrecepten/1.0 (https://github.com/RickVerkooij/rick-os)"
 SOURCES = {
@@ -253,8 +255,10 @@ def generate():
     week = (current - timedelta(days=current.weekday())).isoformat()
     previous = previous_feed()
     history = previous.get("history", [])[-8:]
-    if previous.get("week") == week and len(previous.get("recipes", [])) >= 15 and previous.get("kind") == "nl-bronnen":
-        return previous
+    if previous.get("week") == week and previous.get("kind") == "nl-bronnen":
+        completed = [version for item in previous["recipes"] if (version := complete(item))]
+        if len(completed) >= 15:
+            return {**previous, "recipes": completed}
     seen = {key for entry in history[-5:] for key in entry["ids"]}
     titles, recipes = set(), []
     with ThreadPoolExecutor(max_workers=len(SOURCES)) as pool:
@@ -272,7 +276,8 @@ def generate():
                 continue
             inspected += 1
             try:
-                recipe = recipe_info(url, title)
+                source_recipe = recipe_info(url, title)
+                recipe = complete(source_recipe) if source_recipe else None
             except (OSError, ValueError):
                 continue
             if not recipe:
@@ -287,7 +292,7 @@ def generate():
             if len(recipes) >= 17:
                 break
     if len(recipes) < 15:
-        raise ValueError(f"Slechts {len(recipes)} Nederlandstalige recepten geverifieerd; het vorige aanbod blijft live.")
+        raise ValueError(f"Slechts {len(recipes)} volledige Nederlandstalige kookversies samengesteld; het vorige aanbod blijft live.")
     return {"kind": "nl-bronnen", "week": week, "recipes": recipes,
             "history": [*history, {"week": week, "ids": [item["id"] for item in recipes]}]}
 

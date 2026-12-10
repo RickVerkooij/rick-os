@@ -111,3 +111,28 @@ dialog li { margin-block: .45rem; }
   font-weight: 600;
   text-decoration: none;
 }
+.illustrated { position: relative; overflow: hidden; }
+.illustrated img {
+  position: absolute;
+  width: calc(var(--columns) * 100%);
+  height: calc(var(--rows) * 100%);
+  max-width: none;
+  object-fit: fill;
+  left: calc(var(--column) * -100%);
+  top: calc(var(--row) * -100%);
+}
+.illustrated span {
+  position: absolute;
+  right: .6rem;
+  bottom: .6rem;
+  padding: .2rem .45rem;
+  border-radius: .35rem;
+  background: #15271ded;
+  color: #fff;
+  font-size: .73rem;
+}
+.illustrated-square { container-type: inline-size; }
+.illustrated-square img {
+  height: 200cqw;
+  top: calc(50% - (var(--row) + .5) * 100cqw);
+}
