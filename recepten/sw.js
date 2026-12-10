@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'recepten-shell-';
-const CACHE = CACHE_PREFIX + 'v5';
+const CACHE = CACHE_PREFIX + 'v6';
 const shell = new URL('./index.html', self.registration.scope).href;
 const files = [
   './index.html',
@@ -7,6 +7,8 @@ const files = [
   './app.js',
   './backup.js',
   './basis.js',
+  './weekbeelden.webp',
+  './basisbeelden.webp',
   './manifest.webmanifest',
   './icons/recepten-180.png',
   './icons/recepten-192.png',

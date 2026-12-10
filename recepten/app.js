@@ -58,7 +58,7 @@ function dutchSource(recipe) {
     const host = new URL(recipe.source.url).hostname;
     const label = publishers.get(host);
     const url = safeWikiURL(recipe.source.url, host);
-    return recipe.source.linkOnly && label && url ? { url, label } : null;
+    return label && url ? { url, label } : null;
   } catch {
     return null;
   }
@@ -71,7 +71,7 @@ function credits(recipe) {
   if (!recipe.source) return '';
   const published = dutchSource(recipe);
   if (published) {
-    return `<div class="credits"><a href="${esc(published.url)}" target="_blank" rel="noopener noreferrer">${published.label} · origineel recept</a></div>`;
+    return `<div class="credits"><a href="${esc(published.url)}" target="_blank" rel="noopener noreferrer">${published.label} · ${recipe.source.kookversie ? 'inspiratie' : 'origineel recept'}</a></div>`;
   }
   const source = safeWikiURL(recipe.source.url, 'en.wikibooks.org');
   const photo = safeWikiURL(recipe.photo?.url, 'commons.wikimedia.org');
@@ -101,6 +101,17 @@ function upgradeSavedRecipes() {
   let changed = false;
   const recipes = db.recipes.map(recipe => {
     const translated = available.get(recipe.id);
+    if (recipe.source?.linkOnly && translated?.source?.kookversie &&
+        recipe.source.url === translated.source.url && (!recipe.ingredients.length || !recipe.steps.length)) {
+      changed = true;
+      return {
+        ...recipe, n: recipe.n ?? translated.n, time: recipe.time ?? translated.time,
+        ingredients: recipe.ingredients.length ? recipe.ingredients : translated.ingredients,
+        steps: recipe.steps.length ? recipe.steps : translated.steps,
+        illustration: translated.illustration,
+        source: { ...recipe.source, linkOnly: false, kookversie: true }
+      };
+    }
     const original = translated?.source?.original;
     if (!original || recipe.source?.language === 'nl' || recipe.source?.url !== translated.source.url) return recipe;
     const updates = {};
@@ -176,13 +187,26 @@ function photoMarkup(recipe) {
   const personal = /^data:image\/jpeg;base64,[a-z0-9+/=]+$/i.test(recipe.personalPhoto || '') ? recipe.personalPhoto : '';
   const publicPhoto = localPhoto(recipe);
   const photo = personal || (publicPhoto ? `./${publicPhoto}` : '');
+  if (!photo && Number.isInteger(recipe.illustration) && recipe.illustration >= 0 && recipe.illustration < 26) {
+    const extra = recipe.illustration >= 20;
+    const columns = extra ? 3 : 4;
+    const rows = extra ? 2 : 5;
+    const index = extra ? recipe.illustration - 20 : recipe.illustration;
+    const column = index % columns;
+    const row = Math.floor(index / columns);
+    const label = recipe.illustration < 17 ? 'Receptillustratie' : 'Sfeerbeeld';
+    return `<div class="food-photo illustrated${extra ? ' illustrated-square' : ''}">
+      <img src="./${extra ? 'basisbeelden.webp' : 'weekbeelden.webp'}" style="--columns:${columns}; --rows:${rows}; --column:${column}; --row:${row}" alt="${label} van ${esc(recipe.title)}" loading="lazy" decoding="async">
+      <span>${label}</span>
+    </div>`;
+  }
   return `<div class="food-photo${photo ? '' : ' photo-missing'}">${photo
     ? `<img src="${esc(photo)}" alt="${esc(recipe.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
     : '<span>Geen foto beschikbaar</span>'}</div>`;
 }
 function card(recipe) {
   const favorite = db.favs.includes(recipe.id);
-  const external = dutchSource(recipe);
+  const external = recipe.source?.linkOnly ? dutchSource(recipe) : null;
   return `<article class="card recipe">
     ${external && !recipe.personalPhoto ? '' : photoMarkup(recipe)}
     <div class="recipe-copy">
@@ -267,7 +291,10 @@ function details() {
   $('modal').innerHTML = `<div class="section-head"><h2>${esc(recipe.title)}</h2>${action('Sluiten', 'close')}</div>
     <p class="meta">${cost(recipe)} · ${duration(recipe)}${recipe.n && recipe.price !== null ? ` · ca. ${money.format(recipe.price * portions)} totaal` : ''}</p>
     ${credits(recipe)}
-    ${recipe.source && !recipe.source.linkOnly ? `<p class="muted">${recipe.source.language === 'nl'
+    ${localPhoto(recipe) || recipe.personalPhoto || Number.isInteger(recipe.illustration) ? photoMarkup(recipe) : ''}
+    ${recipe.source?.kookversie
+      ? '<p class="muted">Eigen kookversie met een geschatte bereidingstijd.</p>'
+      : recipe.source && !recipe.source.linkOnly ? `<p class="muted">${recipe.source.language === 'nl'
       ? 'Automatisch vertaald naar het Nederlands. Omgerekende maten zijn afgerond.'
       : 'Origineel recept in het Engels.'} Een bedrag is een modelraming.</p>` : ''}
     ${recipe.source?.linkOnly && !recipe.ingredients.length && !recipe.steps.length
@@ -463,5 +490,5 @@ document.addEventListener('submit', event => {
 });
 
 render();
-if (db.recipes.some(recipe => recipe.source && recipe.source.language !== 'nl')) void refreshFeed();
+if (db.recipes.some(recipe => recipe.source && (recipe.source.linkOnly || recipe.source.language !== 'nl'))) void refreshFeed();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.error);

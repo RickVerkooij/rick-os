@@ -155,3 +155,47 @@ test('Nederlandse aanrader houdt de bronsite zichtbaar en kan lokaal worden bewa
   await card.getByRole('button', { name: 'Bekijk recept' }).click();
   await expect(page.getByRole('dialog')).toContainText('Bekijk de ingrediënten en bereiding op de bronsite');
 });
+
+test('een volledige kookversie opent in de app met illustratie en boodschappen', async ({ context, page }) => {
+  const idea = {
+    ...sourceRecipe, id: 'nl-volledig', title: 'Synthetische kip met rijst', illustration: 17,
+    source: { url: 'https://www.lekkerensimpel.com/synthetische-test/', language: 'nl', kookversie: true },
+    photo: null
+  };
+  await context.route('**/weekaanbod.json', route => route.fulfill({ json: { week: '2026-12-07', recipes: [idea] } }));
+  await page.goto('recepten/');
+  await page.getByRole('button', { name: 'Nieuw', exact: true }).click();
+  const card = page.getByRole('article').filter({ hasText: idea.title });
+  await expect(card.getByRole('img', { name: 'Sfeerbeeld van Synthetische kip met rijst' })).toBeVisible();
+  await card.getByRole('button', { name: 'Bekijk recept' }).click();
+  const modal = page.getByRole('dialog');
+  await expect(modal.getByText('Kook de rijst.')).toBeVisible();
+  await expect(modal.getByRole('link', { name: 'Lekker en Simpel · inspiratie' })).toHaveAttribute('href', idea.source.url);
+  await modal.getByRole('button', { name: 'Meer porties' }).click();
+  await modal.getByRole('button', { name: 'Naar boodschappenlijst' }).click();
+  await expect(page.getByRole('checkbox', { name: '200 g rijst' })).toBeVisible();
+});
+
+test('een eerder bewaarde aanrader krijgt ontbrekende bereiding zonder eigen velden te verliezen', async ({ context, page }) => {
+  const idea = {
+    ...sourceRecipe, id: 'nl-bewaard', title: 'Synthetische rijstkom', illustration: 17,
+    source: { url: 'https://www.lekkerensimpel.com/synthetische-test/', language: 'nl', kookversie: true },
+    photo: null
+  };
+  await context.route('**/weekaanbod.json', route => route.fulfill({ json: { week: '2026-12-07', recipes: [idea] } }));
+  await page.addInitScript(recipe => {
+    localStorage.setItem('rickKitchenV1', JSON.stringify({
+      recipes: [{ ...recipe, own: true, title: 'Eigen titel', steps: [], rating: 5,
+        ingredients: [[300, 'g', 'rijst']], source: { ...recipe.source, linkOnly: true, kookversie: false } }],
+      favs: [], hidden: [], list: [], settings: { people: 2, budget: 4.5, time: 45 }
+    }));
+  }, idea);
+  await page.goto('recepten/');
+  await expect(page.getByRole('heading', { name: 'Eigen titel' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('rickKitchenV1')).recipes[0].steps.length)).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Bekijk recept' }).click();
+  const modal = page.getByRole('dialog');
+  await expect(modal.getByText('300 g rijst')).toBeVisible();
+  await expect(modal.getByText('Kook de rijst.')).toBeVisible();
+  await expect(modal.getByLabel('Beoordeling')).toHaveValue('5');
+});
