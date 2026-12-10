@@ -6,6 +6,7 @@ import json
 import re
 import sys
 import time
+from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from html.parser import HTMLParser
@@ -127,9 +128,13 @@ class Page(HTMLParser):
         self.collect = False
         self.raw = []
         self.recipes = []
+        self.heading = None
 
     def handle_starttag(self, tag, attrs):
-        self.collect = tag == "script" and dict(attrs).get("type") == "application/ld+json"
+        attributes = dict(attrs)
+        if tag == "meta" and attributes.get("property") == "og:title":
+            self.heading = attributes.get("content")
+        self.collect = tag == "script" and attributes.get("type") == "application/ld+json"
         if self.collect:
             self.raw = []
 
@@ -169,9 +174,12 @@ def minutes(value):
 def recipe_info(url, title):
     page = Page()
     page.feed(get(url, 4_000_000).decode("utf-8", errors="replace"))
-    if not page.recipes:
+    host = urlsplit(url).hostname
+    if not page.recipes and host != "www.voedingscentrum.nl":
         return None
-    data = page.recipes[0]
+    data = page.recipes[0] if page.recipes else {}
+    if not data and page.heading:
+        title = page.heading.split("|", 1)[0].strip()
     title = html.unescape(str(data.get("name") or title)).strip()
     if not affinity(title):
         return None
@@ -190,7 +198,6 @@ def recipe_info(url, title):
         tags.append("eiwitbron")
     if set(tags) & {"pasta", "rijst", "aardappel", "peulvruchten"}:
         tags.append("vullend")
-    host = urlsplit(url).hostname
     return {
         "id": "nl-" + hashlib.sha256(url.rstrip("/").encode()).hexdigest()[:16],
         "title": title, "emoji": "🍽️", "own": False, "n": None, "price": None, "time": duration,
@@ -220,7 +227,16 @@ def discover(host):
         if link and affinity(title):
             candidates.setdefault(link, title)
     print(f"{SOURCES[host]}: {len(candidates)} passende links gevonden", flush=True)
-    return sorted(candidates.items(), key=lambda item: affinity(item[1]), reverse=True)
+    buckets = defaultdict(deque)
+    for link, title in sorted(candidates.items(), key=lambda item: affinity(item[1]), reverse=True):
+        tags = {tag for tag, pattern in TAGS.items() if re.search(pattern, title, re.I)}
+        bucket = next((name for name in ("gehakt", "rijst", "aardappel", "peulvruchten", "vis", "pasta", "kip", "tofu")
+                       if name in tags), "overig")
+        buckets[bucket].append((link, title))
+    ordered = []
+    while any(buckets.values()):
+        ordered.extend(bucket.popleft() for bucket in buckets.values() if bucket)
+    return ordered
 
 
 def previous_feed():
