@@ -46,8 +46,7 @@ De bestaande app staat op `/rick-os/recepten/`. Gebruik voor toekomstige apps de
 
 ## Weekaanbod van Recepten
 
-- GitHub Actions ververst het openbare weekaanbod op maandag om 05.23 UTC en publiceert het samen met de geteste Pages-build. Handmatige runs en gewone publicaties op `main` hergebruiken een geldig aanbod uit dezelfde week. Het aanbod bevat minstens 15 recepten met een herleidbare bron en fotolicentie. Bij onvoldoende aanbod blijft de vorige Pages-publicatie beschikbaar.
-- `scripts/weekrecepten.py` zoekt actuele kandidaten in het Engelstalige Wikibooks-kookboek en controleert foto's via Wikimedia Commons. Sla bronrevisie, maker en licentie op. Gebruik geen foto als de koppeling met het gerecht of de herkomst onzeker is.
-- Sla overgenomen recepten, beoordelingen en voorkeuren lokaal op. De publicatieworkflow kent deze gegevens niet. Rekenprijzen zijn expliciete modelaannames, geen gemeten supermarktprijzen. Toon onbekende waarden als onbekend. Verzin geen voedingswaarden, porties of brongegevens.
-- Vertaal openbare bronrecepten vóór publicatie naar het Nederlands. Het vertaalmodel draait op de Actions-runner en krijgt uitsluitend openbare brontekst. Zet Amerikaanse kookmaten om naar metrische maten met behoud van volume of gewicht. Houd de originele Wikibooks-link zichtbaar en vermeld automatische vertaling en afronding.
-- Vertaal eerder bewaarde bronvelden alleen wanneer die nog exact overeenkomen met het oorspronkelijke bronrecept. Laat zelfgeschreven recepten en persoonlijke aanpassingen intact.
+- GitHub Actions ververst het openbare weekaanbod op maandag om 05.23 UTC. Bij minder dan 15 geverifieerde Nederlandstalige aanraders blijft de vorige Pages-publicatie beschikbaar.
+- `scripts/weekrecepten.py` zoekt publiek vindbare recepten bij Nederlandstalige uitgevers. Selecteer herkenbare, betaalbare hoofdgerechten met onder meer kip, gehakt, pasta, rijst, aardappelen en groenten. Geef voorkeur aan een door de uitgever vermelde bereidingstijd tot 45 minuten. Spreid de keuze over meerdere bronnen en houd de originele receptlink zichtbaar.
+- Neem uit andere websites alleen bronlinks, namen en feitelijke metadata op. Laat bereiding en foto's bij de oorspronkelijke site als voor hergebruik geen toestemming is vastgesteld. Verzin geen prijzen, bereidingstijden, porties of voedingswaarden.
+- Laat persoonlijke voorkeuren, beoordelingen en opgeslagen recepten lokaal. Behoud bestaande opgeslagen recepten, foto's en persoonlijke bewerkingen bij een bronwissel.

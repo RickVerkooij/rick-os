@@ -101,3 +101,13 @@ dialog::backdrop { background: #18251eb0; }
 dialog .section-head { margin-top: 0; }
 dialog li { margin-block: .45rem; }
 .credits > span { display: block; }
+.source-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: .55rem .8rem;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-weight: 600;
+  text-decoration: none;
+}

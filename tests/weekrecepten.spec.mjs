@@ -133,3 +133,25 @@ test('Nederlandse bronversie behoudt eigen wijzigingen aan een eerder bewaard re
   await expect(dialog.getByText('Kook de rijst.')).toBeVisible();
   await expect(dialog.getByLabel('Beoordeling')).toHaveValue('5');
 });
+
+test('Nederlandse aanrader houdt de bronsite zichtbaar en kan lokaal worden bewaard', async ({ context, page }) => {
+  const idea = {
+    ...sourceRecipe, id: 'nl-test', title: 'Synthetische kip met rijst en broccoli',
+    ingredients: [], steps: [], n: null, price: null, photo: null,
+    tags: ['kip', 'rijst', 'groenten', 'eiwitbron'],
+    source: { url: 'https://www.lekkerensimpel.com/synthetische-test/', language: 'nl', linkOnly: true }
+  };
+  await context.route('**/weekaanbod.json', route => route.fulfill({ json: {
+    week: '2026-12-07', recipes: [idea, { ...idea, id: 'untrusted', title: 'Onbekende bron',
+      source: { ...idea.source, url: 'https://example.com/onbekend' } }]
+  } }));
+  await page.goto('recepten/');
+  await page.getByRole('button', { name: 'Nieuw', exact: true }).click();
+  const card = page.getByRole('article').filter({ hasText: idea.title });
+  await expect(card.getByRole('link', { name: 'Naar het recept' })).toHaveAttribute('href', idea.source.url);
+  await expect(page.getByText('Onbekende bron')).toHaveCount(0);
+  await card.getByRole('button', { name: 'Bewaar recept' }).click();
+  await page.getByRole('button', { name: 'Mijn recepten', exact: true }).click();
+  await card.getByRole('button', { name: 'Bekijk recept' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Bekijk de ingrediënten en bereiding op de bronsite');
+});
