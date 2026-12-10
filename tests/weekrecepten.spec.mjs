@@ -104,3 +104,32 @@ test.describe('offline beschikbaarheid', () => {
     await expect(page.getByRole('dialog').getByText('Kook de rijst.')).toBeVisible();
   });
 });
+
+test('Nederlandse bronversie behoudt eigen wijzigingen aan een eerder bewaard recept', async ({ context, page }) => {
+  const original = {
+    ...sourceRecipe, title: 'Rice bowl', own: true,
+    ingredients: [[1, 'cup', 'rice']], steps: ['Cook the rice.']
+  };
+  const translated = {
+    ...sourceRecipe, title: 'Rijstkom', own: false,
+    ingredients: [[236.6, 'ml', 'rijst']], steps: ['Kook de rijst.'],
+    source: { ...original.source, language: 'nl', original: {
+      title: original.title, ingredients: original.ingredients, steps: original.steps
+    } }
+  };
+  await context.route('**/weekaanbod.json', route => route.fulfill({ json: { week: '2026-12-07', recipes: [translated] } }));
+  await page.addInitScript(recipe => {
+    localStorage.setItem('rickKitchenV1', JSON.stringify({
+      recipes: [{ ...recipe, title: 'Mijn eigen titel', rating: 5 }],
+      favs: [], hidden: [], list: [], settings: { people: 2, budget: 4.5, time: 45 }
+    }));
+  }, original);
+  await page.goto('recepten/');
+  await expect(page.getByRole('heading', { name: 'Mijn eigen titel' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('rickKitchenV1')).recipes[0].source.language)).toBe('nl');
+  await page.getByRole('button', { name: 'Bekijk recept' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('236,6 ml rijst')).toBeVisible();
+  await expect(dialog.getByText('Kook de rijst.')).toBeVisible();
+  await expect(dialog.getByLabel('Beoordeling')).toHaveValue('5');
+});

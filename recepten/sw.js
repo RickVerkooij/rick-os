@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'recepten-shell-';
-const CACHE = CACHE_PREFIX + 'v3';
+const CACHE = CACHE_PREFIX + 'v4';
 const shell = new URL('./index.html', self.registration.scope).href;
 const files = [
   './index.html',
