@@ -183,26 +183,34 @@ function recommendations() {
   return result;
 }
 
+function originalImageIndex(recipe) {
+  return base.findIndex(original => original.id === recipe.id && original.title === recipe.title);
+}
+
 function photoMarkup(recipe) {
   const personal = /^data:image\/jpeg;base64,[a-z0-9+/=]+$/i.test(recipe.personalPhoto || '') ? recipe.personalPhoto : '';
   const publicPhoto = localPhoto(recipe);
   const photo = personal || (publicPhoto ? `./${publicPhoto}` : '');
-  if (!photo && Number.isInteger(recipe.illustration) && recipe.illustration >= 0 && recipe.illustration < 26) {
-    const extra = recipe.illustration >= 20;
-    const columns = extra ? 3 : 4;
-    const rows = extra ? 2 : 5;
-    const index = extra ? recipe.illustration - 20 : recipe.illustration;
+  const originalIndex = originalImageIndex(recipe);
+  const hasWeekImage = Number.isInteger(recipe.illustration) && recipe.illustration >= 0 && recipe.illustration < 26;
+  if (!photo && (originalIndex >= 0 || hasWeekImage)) {
+    const original = originalIndex >= 0;
+    const square = original || recipe.illustration >= 20;
+    const columns = square ? 3 : 4;
+    const rows = square ? 2 : 5;
+    const index = original ? originalIndex : square ? recipe.illustration - 20 : recipe.illustration;
+    const file = original ? 'eigen-receptbeelden.webp' : square ? 'basisbeelden.webp' : 'weekbeelden.webp';
     const column = index % columns;
     const row = Math.floor(index / columns);
-    const label = recipe.illustration < 17 ? 'Receptillustratie' : 'Sfeerbeeld';
-    return `<div class="food-photo illustrated${extra ? ' illustrated-square' : ''}">
-      <img src="./${extra ? 'basisbeelden.webp' : 'weekbeelden.webp'}" style="--columns:${columns}; --rows:${rows}; --column:${column}; --row:${row}" alt="${label} van ${esc(recipe.title)}" loading="lazy" decoding="async">
+    const label = original || recipe.illustration < 17 ? 'Receptillustratie' : 'Sfeerbeeld';
+    return `<div class="food-photo illustrated${square ? ' illustrated-square' : ''}">
+      <img src="./${file}" style="--columns:${columns}; --rows:${rows}; --column:${column}; --row:${row}" alt="${label} van ${esc(recipe.title)}" loading="lazy" decoding="async">
       <span>${label}</span>
     </div>`;
   }
   return `<div class="food-photo${photo ? '' : ' photo-missing'}">${photo
     ? `<img src="${esc(photo)}" alt="${esc(recipe.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
-    : '<span>Geen foto beschikbaar</span>'}</div>`;
+    : recipe.own ? action('Foto toevoegen', 'edit-photo', recipe.id) : '<span>Geen foto beschikbaar</span>'}</div>`;
 }
 function card(recipe) {
   const favorite = db.favs.includes(recipe.id);
@@ -291,7 +299,7 @@ function details() {
   $('modal').innerHTML = `<div class="section-head"><h2>${esc(recipe.title)}</h2>${action('Sluiten', 'close')}</div>
     <p class="meta">${cost(recipe)} · ${duration(recipe)}${recipe.n && recipe.price !== null ? ` · ca. ${money.format(recipe.price * portions)} totaal` : ''}</p>
     ${credits(recipe)}
-    ${localPhoto(recipe) || recipe.personalPhoto || Number.isInteger(recipe.illustration) ? photoMarkup(recipe) : ''}
+    ${localPhoto(recipe) || recipe.personalPhoto || Number.isInteger(recipe.illustration) || originalImageIndex(recipe) >= 0 ? photoMarkup(recipe) : ''}
     ${recipe.source?.kookversie
       ? '<p class="muted">Eigen kookversie met een geschatte bereidingstijd.</p>'
       : recipe.source && !recipe.source.linkOnly ? `<p class="muted">${recipe.source.language === 'nl'
@@ -430,6 +438,10 @@ document.addEventListener('click', event => {
       return;
     case 'close': $('modal').close(); return;
     case 'edit': recipeForm(id); return;
+    case 'edit-photo':
+      recipeForm(id);
+      $('modal').querySelector('input[name="photo"]').focus();
+      return;
     case 'save-recipe': void saveRecipe(id, button); return;
     case 'favorite':
       update({ ...db, favs: db.favs.includes(id) ? db.favs.filter(item => item !== id) : [...db.favs, id] });
