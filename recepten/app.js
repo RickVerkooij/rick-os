@@ -47,11 +47,32 @@ function safeWikiURL(url, host) {
     return '';
   }
 }
+const publishers = new Map([
+  ['www.lekkerensimpel.com', 'Lekker en Simpel'],
+  ['www.leukerecepten.nl', 'Leuke Recepten'],
+  ['www.voedingscentrum.nl', 'Voedingscentrum']
+]);
+
+function dutchSource(recipe) {
+  try {
+    const host = new URL(recipe.source.url).hostname;
+    const label = publishers.get(host);
+    const url = safeWikiURL(recipe.source.url, host);
+    return recipe.source.linkOnly && label && url ? { url, label } : null;
+  } catch {
+    return null;
+  }
+}
+
 function localPhoto(recipe) {
   return /^weekfoto\/[0-9]+-[a-f0-9]{10}\.jpg$/.test(recipe.photo?.path) ? recipe.photo.path : '';
 }
 function credits(recipe) {
   if (!recipe.source) return '';
+  const published = dutchSource(recipe);
+  if (published) {
+    return `<div class="credits"><a href="${esc(published.url)}" target="_blank" rel="noopener noreferrer">${published.label} · origineel recept</a></div>`;
+  }
   const source = safeWikiURL(recipe.source.url, 'en.wikibooks.org');
   const photo = safeWikiURL(recipe.photo?.url, 'commons.wikimedia.org');
   const license = safeWikiURL(recipe.photo?.licenseURL, 'creativecommons.org');
@@ -103,7 +124,7 @@ async function refreshFeed() {
     const next = await response.json();
     if (typeof next.week === 'string' && Array.isArray(next.recipes)) {
       feed = { ...next, recipes: next.recipes.filter(recipe => isRecipe(recipe) &&
-        safeWikiURL(recipe.source?.url, 'en.wikibooks.org') && localPhoto(recipe)) };
+        (dutchSource(recipe) || (safeWikiURL(recipe.source?.url, 'en.wikibooks.org') && localPhoto(recipe)))) };
       upgradeSavedRecipes();
     }
   } catch (error) {
@@ -161,15 +182,18 @@ function photoMarkup(recipe) {
 }
 function card(recipe) {
   const favorite = db.favs.includes(recipe.id);
+  const external = dutchSource(recipe);
   return `<article class="card recipe">
-    ${photoMarkup(recipe)}
+    ${external && !recipe.personalPhoto ? '' : photoMarkup(recipe)}
     <div class="recipe-copy">
       ${recipe.category ? `<p class="category">${esc(recipe.category)}</p>` : ''}
       <h3>${esc(recipe.title)}</h3>
       <p class="meta">${cost(recipe)} <span aria-hidden="true">·</span> ${duration(recipe)}${recipe.rating ? ` · ★ ${recipe.rating}/5` : ''}</p>
       ${credits(recipe)}
       <div class="actions">
-        ${action('Bekijk recept', 'open', recipe.id, tab === 'Nieuw' ? '' : 'class="primary"')}
+        ${external && tab === 'Nieuw'
+          ? `<a class="source-button" href="${esc(external.url)}" target="_blank" rel="noopener noreferrer">Naar het recept</a>`
+          : action('Bekijk recept', 'open', recipe.id, tab === 'Nieuw' ? '' : 'class="primary"')}
         ${tab === 'Nieuw' ? action('Bewaar recept', 'save-recipe', recipe.id, 'class="primary"')
           : action(favorite ? '♥' : '♡', 'favorite', recipe.id, `aria-label="Favoriet" aria-pressed="${favorite}"`)}
       </div>
@@ -243,14 +267,16 @@ function details() {
   $('modal').innerHTML = `<div class="section-head"><h2>${esc(recipe.title)}</h2>${action('Sluiten', 'close')}</div>
     <p class="meta">${cost(recipe)} · ${duration(recipe)}${recipe.n && recipe.price !== null ? ` · ca. ${money.format(recipe.price * portions)} totaal` : ''}</p>
     ${credits(recipe)}
-    ${recipe.source ? `<p class="muted">${recipe.source.language === 'nl'
+    ${recipe.source && !recipe.source.linkOnly ? `<p class="muted">${recipe.source.language === 'nl'
       ? 'Automatisch vertaald naar het Nederlands. Omgerekende maten zijn afgerond.'
       : 'Origineel recept in het Engels.'} Een bedrag is een modelraming.</p>` : ''}
-    <div class="actions">${recipe.n ? `${action('−', 'portion-down', '', 'aria-label="Minder porties"')}<strong>${portions} personen</strong>${action('+', 'portion-up', '', 'aria-label="Meer porties"')}` : '<span>Geen porties vermeld bij de bron</span>'}</div>
-    <h3>Ingrediënten</h3>
+    ${recipe.source?.linkOnly && !recipe.ingredients.length && !recipe.steps.length
+      ? '<p class="muted">Bekijk de ingrediënten en bereiding op de bronsite. Voeg je eigen versie toe via Bewerken als je die offline wilt bewaren.</p>'
+      : `<div class="actions">${recipe.n ? `${action('−', 'portion-down', '', 'aria-label="Minder porties"')}<strong>${portions} personen</strong>${action('+', 'portion-up', '', 'aria-label="Meer porties"')}` : '<span>Geen porties vermeld</span>'}</div>
+    ${recipe.ingredients.length ? `<h3>Ingrediënten</h3>
     ${recipe.ingredients.map(ingredient => `<label class="check"><input type="checkbox"> ${esc(ingredientText(ingredient, recipe))}</label>`).join('')}
-    ${action('Naar boodschappenlijst', 'shopping', recipe.id, 'class="primary"')}
-    <h3>Bereiding</h3><ol>${recipe.steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol>
+    ${action('Naar boodschappenlijst', 'shopping', recipe.id, 'class="primary"')}` : ''}
+    ${recipe.steps.length ? `<h3>Bereiding</h3><ol>${recipe.steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol>` : ''}`}
     ${stored(recipe.id) ? `<label>Beoordeling
       <select id="rating" data-id="${esc(recipe.id)}">
         ${[0, 1, 2, 3, 4, 5].map(i => `<option value="${i}" ${(recipe.rating || 0) === i ? 'selected' : ''}>${i ? `${i} / 5` : 'Geen beoordeling'}</option>`).join('')}
@@ -270,8 +296,8 @@ function recipeForm(id) {
         <label>Minuten<input name="time" type="number" min="1" max="1440" value="${recipe?.time ?? ''}"></label>
       </div>
       <label>Ingrediënten <small>Per regel: hoeveelheid; eenheid; naam. Een vrije tekstregel kan ook.</small>
-        <textarea name="ingredients" rows="5" required placeholder="200; g; pasta">${esc(ingredients)}</textarea></label>
-      <label>Bereiding <small>Eén stap per regel.</small><textarea name="steps" rows="5" required>${esc(recipe?.steps.join('\n'))}</textarea></label>
+        <textarea name="ingredients" rows="5" ${recipe?.source?.linkOnly ? '' : 'required'} placeholder="200; g; pasta">${esc(ingredients)}</textarea></label>
+      <label>Bereiding <small>Eén stap per regel.</small><textarea name="steps" rows="5" ${recipe?.source?.linkOnly ? '' : 'required'}>${esc(recipe?.steps.join('\n'))}</textarea></label>
       <label>Eigen foto (optioneel)<input name="photo" type="file" accept="image/*"><small>De foto blijft op dit apparaat en gaat mee in je back-up.</small></label>
       ${recipe?.personalPhoto ? '<label class="check"><input name="removePhoto" type="checkbox"> Verwijder eigen foto</label>' : ''}
       <button class="primary">Bewaren</button><p role="status" id="recipe-status"></p>
@@ -313,7 +339,7 @@ async function saveForm(form) {
     title: fields.get('title').trim(), n: numeric('people'), price: numeric('price'), time: numeric('time'),
     ingredients, steps: lines(fields.get('steps'))
   };
-  if (!isRecipe(next) || !next.title || !ingredients.length || !next.steps.length) {
+  if (!isRecipe(next) || !next.title || (!next.source?.linkOnly && (!ingredients.length || !next.steps.length))) {
     $('recipe-status').textContent = 'Controleer de naam, ingrediënten en bereiding. Gebruik positieve hoeveelheden.';
     return;
   }

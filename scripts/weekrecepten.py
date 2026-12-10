@@ -1,4 +1,4 @@
-"""Download and publish a new, attributed Wikibooks cookbook selection."""
+"""Recommend original Dutch recipes using public publisher indexes and metadata."""
 import argparse
 import hashlib
 import html
@@ -7,376 +7,303 @@ import re
 import sys
 import time
 from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
-from fractions import Fraction
 from html.parser import HTMLParser
 from pathlib import Path
-from random import Random
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlparse
+from urllib.parse import unquote, urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
+from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
 
-from recepttaal import UNITS, expand_fractions, localize, model_translate
-
-BOOK = "https://en.wikibooks.org"
-COMMONS = "https://commons.wikimedia.org"
-LIVE = "https://rickverkooij.github.io/rick-os/recepten"
+LIVE = "https://rickverkooij.github.io/rick-os/recepten/weekaanbod.json"
 AGENT = "RickOSWeekrecepten/1.0 (https://github.com/RickVerkooij/rick-os)"
-MINIMUM, TARGET = 15, 17
-LAST_REQUEST = {}
-SEARCHES = [
-    ("Kip", "chicken"), ("Gehakt", "ground beef"), ("Pasta", "pasta"),
-    ("Rijst", "rice"), ("Aardappelen", "potato"), ("Peulvruchten", "beans"),
-    ("Oost-Azië", "Chinese recipe"), ("Zuid-Azië", "Indian recipe"),
-    ("Midden-Oosten", "Middle Eastern recipe"), ("Mexico", "Mexican recipe"),
-    ("Groenten", "vegetable"), ("Vis", "fish"),
-]
-LICENSES = re.compile(r"^(CC BY(?:-SA)? [234]\.\d(?: [A-Z]{2})?|CC0|Public domain)$", re.I)
+SOURCES = {
+    "www.lekkerensimpel.com": "Lekker en Simpel",
+    "www.leukerecepten.nl": "Leuke Recepten",
+    "www.voedingscentrum.nl": "Voedingscentrum",
+}
+SEARCHES = ("kip rijst", "pasta kip", "pasta gehakt", "aardappel gehakt", "kip aardappel", "rijst groenten")
+TAGS = {
+    "kip": r"\bkip\w*",
+    "gehakt": r"\bgehakt\w*|\bbolognese\b",
+    "pasta": r"\bpasta\w*|\bspaghetti\b|\bpenne\b|\bmacaroni\b|\borzo\b|\blasagne\b",
+    "rijst": r"\brijst\w*|\bnasi\b|\brisotto\b",
+    "aardappel": r"\baardappel\w*|\bkrieltjes\b|\bstamppot\b",
+    "vis": r"\bzalm\b|\btonijn\b|\bkabeljauw\b|\bvis\b",
+    "peulvruchten": r"\blinzen\b|\bkikkererwten\b|\bbonen\b",
+    "tofu": r"\btofu\b",
+}
+GREENS = r"\bgroent\w*|\bbroccoli\b|\bcourgette\b|\bpaprika\b|\bspinazie\b|\bprei\b|\btomaten?\b|\bwortel\w*|\bbloemkool\b"
+REJECT = r"\b(recepten|weekmenu|verzameling|dessert|taart|cake|koekjes|cocktail|drankje|borrelhapjes|sausjes|ontbijt|review)\b"
+LAST = {}
 
 
 def get(url, maximum=8_000_000):
-    host = urlparse(url).hostname
-    for attempt in range(3):
-        wait = LAST_REQUEST.get(host, 0) + .55 - time.monotonic()
-        if wait > 0:
-            time.sleep(wait)
-        LAST_REQUEST[host] = time.monotonic()
+    host = urlsplit(url).hostname
+    delay = LAST.get(host, 0) + .3 - time.monotonic()
+    if delay > 0:
+        time.sleep(delay)
+    LAST[host] = time.monotonic()
+    with urlopen(Request(url, headers={"User-Agent": AGENT}), timeout=12) as result:
+        body = result.read(maximum + 1)
+    if len(body) > maximum:
+        raise ValueError(f"Te groot antwoord van {host}")
+    return body
+
+
+def canonical(url):
+    address = urlsplit(url)
+    if address.scheme != "https" or address.hostname not in SOURCES:
+        return None
+    path = address.path
+    if not path or path == "/" or path.startswith(("/wp-", "/tag/", "/category/")):
+        return None
+    if address.hostname == "www.leukerecepten.nl" and not path.startswith("/recepten/"):
+        return None
+    if address.hostname == "www.voedingscentrum.nl" and "/gezond-recept/" not in path:
+        return None
+    return urlunsplit(("https", address.hostname, path.rstrip("/") if path.endswith(".aspx/") else path, "", ""))
+
+
+def xml(url):
+    return ElementTree.fromstring(get(url))
+
+
+def rss(url):
+    return [(entry.findtext("link", ""), entry.findtext("title", "")) for entry in xml(url).findall(".//item")]
+
+
+def sitemap_urls(host):
+    home = f"https://{host}"
+    start = [home + "/sitemap_index.xml", home + "/sitemap.xml", home + "/wp-sitemap.xml"]
+    try:
+        robots = get(home + "/robots.txt", 100_000).decode("utf-8", "replace")
+        start = [line.split(":", 1)[1].strip() for line in robots.splitlines() if line.lower().startswith("sitemap:")] + start
+    except (OSError, ValueError):
+        pass
+    for url in dict.fromkeys(start):
+        if urlsplit(url).hostname != host:
+            continue
         try:
-            request = Request(url, headers={"User-Agent": AGENT})
-            with urlopen(request, timeout=18) as response:
-                data = response.read(maximum + 1)
-            if len(data) > maximum:
-                raise ValueError(f"Ongeldig bestand: {urlparse(url).hostname}")
-            return data
-        except (HTTPError, URLError, TimeoutError) as error:
-            if isinstance(error, HTTPError) and error.code not in {429, 500, 502, 503, 504}:
-                raise
-            if attempt == 2:
-                raise
-            retry_after = error.headers.get("Retry-After", "") if isinstance(error, HTTPError) else ""
-            if retry_after.isdecimal() and int(retry_after) > 90:
-                raise
-            time.sleep(max(2 ** attempt, int(retry_after) if retry_after.isdecimal() else 0))
+            root = xml(url)
+        except (OSError, ValueError, ElementTree.ParseError):
+            continue
+        if root.tag.endswith("urlset"):
+            return [element.findtext("{*}loc", "") for element in root.findall("{*}url")]
+        children = [element.findtext("{*}loc", "") for element in root.findall("{*}sitemap")]
+        allowed = [link for link in children if urlsplit(link).hostname == host and
+                   re.search(r"recept|recipe|post|sitemap", urlsplit(link).path, re.I) and
+                   not re.search(r"tag|category|author|users|product|image", urlsplit(link).path, re.I)]
+        results = []
+        for child in allowed[-6:]:
+            try:
+                results.extend(element.findtext("{*}loc", "") for element in xml(child).findall("{*}url"))
+            except (OSError, ValueError, ElementTree.ParseError):
+                continue
+        if results:
+            return results
+    return []
 
 
-def api(site, **query):
-    url = site + "/w/api.php?" + urlencode({"format": "json", "formatversion": "2", **query})
-    data = json.loads(get(url))
-    if "error" in data:
-        raise ValueError(data["error"].get("info", "MediaWiki-fout"))
-    return data
+def slug_title(url):
+    path = unquote(urlsplit(url).path.strip("/").split("/")[-1])
+    return path.removesuffix(".aspx").replace("-", " ").capitalize()
 
 
-class CookbookHTML(HTMLParser):
+def affinity(title):
+    if re.search(REJECT, title, re.I):
+        return 0
+    tags = {tag for tag, pattern in TAGS.items() if re.search(pattern, title, re.I)}
+    if not tags:
+        return 0
+    required = tags & {"kip", "gehakt", "pasta", "rijst", "aardappel"}
+    return 3 * len(required) + len(tags) + (2 if re.search(GREENS, title, re.I) else 0)
+
+
+class Page(HTMLParser):
     def __init__(self):
         super().__init__()
+        self.collect = False
+        self.raw = []
+        self.recipes = []
         self.heading = None
-        self.section = None
-        self.item = None
-        self.depth = 0
-        self.lists = defaultdict(list)
-        self.text = []
 
     def handle_starttag(self, tag, attrs):
-        if tag in {"h2", "h3", "h4"}:
-            self.heading = []
-        if tag == "li":
-            if self.depth == 0:
-                self.item = []
-            self.depth += 1
+        attributes = dict(attrs)
+        if tag == "meta" and attributes.get("property") == "og:title":
+            self.heading = attributes.get("content")
+        self.collect = tag == "script" and attributes.get("type") == "application/ld+json"
+        if self.collect:
+            self.raw = []
+
+    def handle_data(self, text):
+        if self.collect:
+            self.raw.append(text)
 
     def handle_endtag(self, tag):
-        if tag in {"h2", "h3", "h4"} and self.heading is not None:
-            name = clean("".join(self.heading)).lower()
-            if "ingredient" in name:
-                self.section = "ingredients"
-            elif re.match(r"^(procedure|directions|method|preparation|instructions|steps|cooking)", name):
-                self.section = "steps"
-            elif tag == "h2" or re.match(r"^(notes|variations|references|see also|tips|serving)", name):
-                self.section = None
-            self.heading = None
-        if tag == "li" and self.depth:
-            self.depth -= 1
-            if self.depth == 0:
-                item = clean("".join(self.item))
-                if self.section and item:
-                    self.lists[self.section].append(item)
-                self.item = None
+        if tag != "script" or not self.collect:
+            return
+        self.collect = False
+        try:
+            self.walk(json.loads("".join(self.raw)))
+        except ValueError:
+            pass
 
-    def handle_data(self, value):
-        self.text.append(value)
-        if self.heading is not None:
-            self.heading.append(value)
-        if self.item is not None:
-            self.item.append(value)
+    def walk(self, value):
+        if isinstance(value, dict):
+            kind = value.get("@type", [])
+            if kind == "Recipe" or isinstance(kind, list) and "Recipe" in kind:
+                self.recipes.append(value)
+            for child in value.values():
+                if isinstance(child, (dict, list)):
+                    self.walk(child)
+        if isinstance(value, list):
+            for child in value:
+                self.walk(child)
 
 
-def clean(value):
-    return " ".join(re.sub(r"\[(?:edit|\d+)\]", "", html.unescape(value)).split())
-
-
-def plain(value):
-    return clean(re.sub(r"<[^>]*>", " ", value or ""))
-
-
-def ingredient(line):
-    normalized = expand_fractions(line)
-    match = re.match(rf"^(\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?)\s*({UNITS})?\s+(.+)$", normalized, flags=re.I)
-    if not match or re.match(r"^[-–]|^to \d", match[3]):
-        return [None, "", line]
-    try:
-        quantity = sum(float(Fraction(part)) for part in match[1].split())
-    except (ValueError, ZeroDivisionError):
-        return [None, "", line]
-    return [quantity, match[2] or "", match[3]] if 0 < quantity < 10_000 else [None, "", line]
-
-
-# Rekenprijzen in EUR per kg/l/stuk voor een grove boodschappenraming.
-# Dit zijn expliciete modelaannames, geen gemeten supermarktprijzen.
-RATES = [
-    (r"chicken", 9, None), (r"ground beef|minced beef|ground meat", 12, None),
-    (r"fish|salmon|cod|tuna|shrimp", 15, None), (r"rice|pasta|noodle|flour", 2.5, None),
-    (r"potato", 2, .4), (r"onion", 2, .25), (r"tomato", 4, .5),
-    (r"carrot|cabbage|pepper|spinach|zucchini", 4, .55),
-    (r"bean|lentil|chickpea", 4, None), (r"egg", None, .35),
-    (r"milk|yogurt|cream", 2.5, None), (r"cheese", 12, None),
-]
-def estimated_price(ingredients, servings):
-    if not servings:
+def minutes(value):
+    match = re.fullmatch(r"PT(?:(\d+)H)?(?:(\d+)M)?", value or "")
+    if not match:
         return None
-    known = []
-    for amount, unit, name in ingredients:
-        if not amount:
-            continue
-        rate = next(((bulk, piece) for pattern, bulk, piece in RATES if re.search(pattern, name, re.I)), None)
-        if not rate:
-            continue
-        bulk, piece = rate
-        unit = unit.lower().rstrip(".")
-        factor = (0.001 if unit in {"g", "gram", "grams", "ml", "milliliter", "milliliters", "millilitre", "millilitres"}
-                  else 1 if unit in {"kg", "kilogram", "kilograms", "l", "liter", "liters", "litre", "litres"}
-                  else .454 if unit in {"lb", "lbs", "pound", "pounds"} else .02835 if unit in {"oz", "ounce", "ounces"} else None)
-        if bulk and factor:
-            known.append(amount * factor * bulk)
-        elif piece and not unit:
-            known.append(amount * piece)
-    if len(known) < max(2, len(ingredients) / 2):
-        return None
-    return max(.5, round((sum(known) / servings + .5) * 2) / 2)
+    return (int(match[1] or 0) * 60 + int(match[2] or 0)) or None
 
 
-def tags_for(items):
-    text = " ".join(row[2] for row in items).lower()
-    patterns = {
-        "kip": r"chicken", "gehakt": r"ground beef|minced meat|ground meat",
-        "pasta": r"pasta|spaghetti|macaroni|penne", "rijst": r"\brice\b", "aardappel": r"potato",
-        "vis": r"fish|salmon|tuna|cod", "peulvruchten": r"lentil|beans|chickpea",
-        "tofu": r"\btofu\b", "eiwitbron": r"chicken|beef|fish|tuna|salmon|beans|lentil|chickpea|\beggs?\b|tofu",
-        "groenten": r"carrot|spinach|cabbage|pepper|broccoli|tomato|zucchini",
-        "vullend": r"rice|potato|pasta|noodle|beans|lentil|chickpea",
-    }
-    return [tag for tag, pattern in patterns.items() if re.search(pattern, text)]
-
-
-def parse_recipe(page):
-    title = page["title"].split(":", 1)[-1]
-    if re.search(r"\b(chai|tea|coffee|juice|smoothie|cocktail|cake|cookies?|ice cream|frosting|bread|canning)\b", title, re.I):
+def recipe_info(url, title):
+    page = Page()
+    page.feed(get(url, 4_000_000).decode("utf-8", errors="replace"))
+    host = urlsplit(url).hostname
+    if not page.recipes and host != "www.voedingscentrum.nl":
         return None
-    parsed = api(BOOK, action="parse", pageid=page["pageid"], prop="text|revid", disableeditsection=1)["parse"]
-    document = CookbookHTML()
-    document.feed(parsed["text"])
-    lines, steps = document.lists["ingredients"], document.lists["steps"]
-    if not 3 <= len(lines) <= 35 or not 2 <= len(steps) <= 30 or any(len(line) > 1600 for line in lines + steps):
+    data = page.recipes[0] if page.recipes else {}
+    if not data and page.heading:
+        title = page.heading.split("|", 1)[0].strip()
+    title = html.unescape(str(data.get("name") or title)).strip()
+    if not affinity(title):
         return None
-    text = clean(" ".join(document.text))
-    serves = re.search(r"\b(?:servings?|serves|yield)\s*:?\s*(\d{1,2})\b(?!\s*[-–])", text, re.I)
-    total = re.search(r"\b(?:cooking time|total time|time)\s*:?\s*(\d{1,3})\s*(minutes?|mins?|hours?|hrs?)\b(?!\s*(?:to|[-–]))", text, re.I)
-    servings = int(serves[1]) if serves and 0 < int(serves[1]) <= 30 else None
-    minutes = int(total[1]) * (60 if total[2].startswith(("h", "H")) else 1) if total else None
-    ingredients = [ingredient(line) for line in lines]
-    tags = tags_for(ingredients)
-    if not set(tags).intersection({"vullend", "eiwitbron", "groenten"}):
+    duration = minutes(data.get("totalTime"))
+    prep, cook = minutes(data.get("prepTime")), minutes(data.get("cookTime"))
+    if duration is None and prep is not None and cook is not None:
+        duration = prep + cook
+    if duration and duration > 70:
         return None
-    cuisine = next((name for pattern, name in [
-        (r"chinese|cantonese|korean|japanese", "Oost-Azië"),
-        (r"indonesian|thai|vietnamese|filipino", "Zuidoost-Azië"),
-        (r"indian|pakistani|bengali|sri lankan", "Zuid-Azië"),
-        (r"nigerian|ethiopian|ghanaian|moroccan", "Afrika"),
-        (r"mexican|peruvian|brazilian|colombian", "Latijns-Amerika"),
-        (r"lebanese|persian|turkish|iranian|middle eastern", "Midden-Oosten"),
-        (r"italian|french|spanish|greek|german|polish|british", "Europa"),
-    ] if re.search(rf"\b(?:{pattern})\b", title, re.I)), "")
-    category = cuisine or next((tag.capitalize() for tag in tags if tag not in {"eiwitbron", "groenten", "vullend"}), "Wereldkeuken")
+    ingredients = data.get("recipeIngredient", [])
+    text = " ".join([title, *(value for value in ingredients if isinstance(value, str))])
+    tags = [tag for tag, pattern in TAGS.items() if re.search(pattern, text, re.I)]
+    if re.search(GREENS, text, re.I):
+        tags.append("groenten")
+    if set(tags) & {"kip", "gehakt", "vis", "peulvruchten", "tofu"}:
+        tags.append("eiwitbron")
+    if set(tags) & {"pasta", "rijst", "aardappel", "peulvruchten"}:
+        tags.append("vullend")
     return {
-        "id": f"wiki-{page['pageid']}", "title": title,
-        "emoji": "🍽️", "own": False, "n": servings, "price": estimated_price(ingredients, servings),
-        "time": minutes if minutes and minutes < 720 else None,
-        "ingredients": ingredients, "steps": steps, "tags": tags, "category": category,
-        "source": {"url": f"{BOOK}/wiki/Special:PermanentLink/{parsed['revid']}", "license": "CC BY-SA 4.0"},
+        "id": "nl-" + hashlib.sha256(url.rstrip("/").encode()).hexdigest()[:16],
+        "title": title, "emoji": "🍽️", "own": False, "n": None, "price": None, "time": duration,
+        "ingredients": [], "steps": [], "tags": tags, "category": next(iter(tags), "Aanrader").capitalize(),
+        "source": {"url": url, "publisher": SOURCES[host], "language": "nl", "linkOnly": True},
     }
 
 
-def matching_photo(page):
-    file = page["pageimage"]
-    if not re.search(r"\.jpe?g$", file, re.I):
-        return False
-    # PageImages selects a lead image. Exclude generic decorations and flags.
-    if re.search(r"\b(flag|symbol|icon|logo|map)\b", file, re.I):
-        return False
-    title = page["title"].split(":", 1)[-1].lower()
-    words = set(re.findall(r"[a-z]{4,}", title)) - {"with", "style", "recipe", "cookbook"}
-    return any(word in file.lower() for word in words)
+def discover(host):
+    candidates = {}
+    home = f"https://{host}"
+    if host == "www.lekkerensimpel.com":
+        paths = ["/feed/", *["/?" + urlencode({"s": query, "feed": "rss2"}) for query in SEARCHES]]
+    else:
+        paths = ["/feed/"]
+    for path in paths:
+        try:
+            for url, title in rss(home + path):
+                link = canonical(url)
+                if link and affinity(title):
+                    candidates[link] = title
+        except (OSError, ValueError, ElementTree.ParseError):
+            continue
+    for url in sitemap_urls(host):
+        link = canonical(url)
+        title = slug_title(url)
+        if link and affinity(title):
+            candidates.setdefault(link, title)
+    print(f"{SOURCES[host]}: {len(candidates)} passende links gevonden", flush=True)
+    buckets = defaultdict(deque)
+    for link, title in sorted(candidates.items(), key=lambda item: affinity(item[1]), reverse=True):
+        tags = {tag for tag, pattern in TAGS.items() if re.search(pattern, title, re.I)}
+        bucket = next((name for name in ("gehakt", "rijst", "aardappel", "peulvruchten", "vis", "pasta", "kip", "tofu")
+                       if name in tags), "overig")
+        buckets[bucket].append((link, title))
+    ordered = []
+    while any(buckets.values()):
+        ordered.extend(bucket.popleft() for bucket in buckets.values() if bucket)
+    return ordered
 
 
-def attach_photo(recipe, page, location):
-    file = page["pageimage"]
-    pages = api(COMMONS, action="query", titles=f"File:{file}", prop="imageinfo",
-                iiprop="url|extmetadata", iiurlwidth=960,
-                iiextmetadatafilter="Artist|LicenseShortName|LicenseUrl")["query"]["pages"]
-    info = pages[0].get("imageinfo", [{}])[0]
-    meta = info.get("extmetadata", {})
-    license_name = plain(meta.get("LicenseShortName", {}).get("value"))
-    license_url = meta.get("LicenseUrl", {}).get("value", "")
-    author = plain(meta.get("Artist", {}).get("value"))
-    thumb = info.get("thumburl", "")
-    page_url = info.get("descriptionurl", "")
-    if not (LICENSES.fullmatch(license_name) and author and
-            thumb.startswith("https://upload.wikimedia.org/") and page_url.startswith(COMMONS + "/") and
-            info.get("thumbwidth", 0) >= 450 and info.get("thumbheight", 0) >= 300):
-        return False
-    data = get(thumb, 2_500_000)
-    if not data.startswith(b"\xff\xd8") or not data.endswith(b"\xff\xd9"):
-        return False
-    ident = hashlib.sha256(data).hexdigest()[:10]
-    filename = f"{page['pageid']}-{ident}.jpg"
-    (location / filename).write_bytes(data)
-    recipe["photo"] = {
-        "path": f"weekfoto/{filename}", "url": page_url, "author": author,
-        "license": license_name, "licenseURL": license_url,
-    }
-    return True
-
-
-def last_feed():
+def previous_feed():
     try:
-        return json.loads(get(LIVE + "/weekaanbod.json"))
+        return json.loads(get(LIVE))
     except HTTPError as error:
         if error.code == 404:
             return {}
         raise
 
 
-def candidates(namespace, offset=0):
-    groups = []
-    for category, query in SEARCHES:
-        pages = api(BOOK, action="query", generator="search", gsrsearch=query, gsrnamespace=namespace,
-                    gsrlimit=40, gsroffset=offset, prop="pageimages", piprop="thumbnail|name", pithumbsize=960,
-                    pilicense="free").get("query", {}).get("pages", [])
-        pages = sorted(pages, key=lambda page: page.get("index", 999))
-        groups.append((category, deque(page for page in pages if page.get("pageimage"))))
-    return groups
-
-
-def browse_cookbook(namespace, week):
-    options = dict(action="query", generator="allpages", gapnamespace=namespace,
-                   gaplimit=100, prop="pageimages", piprop="name", pilicense="free")
-    if namespace == 0:
-        options["gapprefix"] = "Cookbook:"
-    continuation = {}
-    selection = Random(week)
-    for _ in range(30):
-        data = api(BOOK, **options, **continuation)
-        pages = [page for page in data.get("query", {}).get("pages", []) if page.get("pageimage")]
-        selection.shuffle(pages)
-        yield from pages
-        continuation = data.get("continue")
-        if not continuation:
-            break
-
-
-def restore_week(previous, location):
-    for recipe in previous["recipes"]:
-        path = recipe["photo"]["path"]
-        if not re.fullmatch(r"weekfoto/\d+-[a-f0-9]{10}\.jpg", path):
-            raise ValueError("Ongeldig pad in bestaand weekaanbod")
-        data = get(f"{LIVE}/{path}", 2_500_000)
-        if hashlib.sha256(data).hexdigest()[:10] != path[-14:-4]:
-            raise ValueError(f"Foto komt niet overeen met het gepubliceerde aanbod: {path}")
-        (location.parent / path).write_bytes(data)
-
-
-def generate(output, force=False):
-    now = datetime.now(ZoneInfo("Europe/Amsterdam"))
-    week = (now.date() - timedelta(days=now.weekday())).isoformat()
-    previous = last_feed()
-    photos = output / "weekfoto"
-    photos.mkdir(parents=True, exist_ok=True)
-    if previous.get("week") == week and len(previous.get("recipes", [])) >= MINIMUM and not force:
-        restore_week(previous, photos)
+def generate():
+    current = datetime.now(ZoneInfo("Europe/Amsterdam")).date()
+    week = (current - timedelta(days=current.weekday())).isoformat()
+    previous = previous_feed()
+    history = previous.get("history", [])[-8:]
+    if previous.get("week") == week and len(previous.get("recipes", [])) >= 15 and previous.get("kind") == "nl-bronnen":
         return previous
-
-    namespaces = api(BOOK, action="query", meta="siteinfo", siprop="namespaces")["query"]["namespaces"]
-    namespace = next((entry["id"] for entry in namespaces.values() if entry.get("name") == "Cookbook"), 0)
-    groups = candidates(namespace)
-    print("Kandidaten met een hoofdafbeelding:", ", ".join(f"{name}={len(items)}" for name, items in groups), flush=True)
-    history = previous.get("history", [])[-51:]
-    seen = {key for entry in history[-8:] for key in entry["ids"]}
-    seen.update(item["id"] for item in previous.get("recipes", []))
-    used_names = {item.get("source", {}).get("original", {}).get("title", item["title"]).casefold() for item in previous.get("recipes", [])}
-    checked = set(seen)
-    recipes = []
-
-    def consider(page):
-        if not page["title"].startswith("Cookbook:") or "/" in page["title"]:
-            return
-        key = f"wiki-{page['pageid']}"
-        if key in checked or not matching_photo(page):
-            return
-        checked.add(key)
-        try:
-            recipe = parse_recipe(page)
-            if recipe and recipe["title"].casefold() not in used_names and attach_photo(recipe, page, photos):
-                recipes.append(recipe)
-                used_names.add(recipe["title"].casefold())
-                print(f"{len(recipes)}. {recipe['title']} ({recipe['category']})", flush=True)
-        except (HTTPError, URLError, TimeoutError, ValueError, KeyError) as error:
-            print(f"Bron overgeslagen: {page['title']} ({error})", file=sys.stderr)
-        time.sleep(.15)
-
-    def search(groups_to_visit):
-        while any(items for _, items in groups_to_visit) and len(recipes) < TARGET:
-            for _, items in groups_to_visit:
-                if items and len(recipes) < TARGET:
-                    consider(items.popleft())
-
-    search(groups)
-    if len(recipes) < MINIMUM:
-        try:
-            search(candidates(namespace, offset=40))
-            if len(recipes) < MINIMUM:
-                for page in browse_cookbook(namespace, week):
-                    consider(page)
-                    if len(recipes) >= TARGET or len(checked - seen) > 230:
-                        break
-        except (HTTPError, URLError, TimeoutError) as error:
-            print(f"Aanvullende bronzoekactie tijdelijk onderbroken: {error}", file=sys.stderr)
-    if len(recipes) < MINIMUM:
-        raise ValueError(f"Slechts {len(recipes)} bruikbare recepten. Het vorige aanbod blijft gepubliceerd.")
-    return {"week": week, "recipes": recipes, "history": [*history, {"week": week, "ids": [r["id"] for r in recipes]}]}
+    seen = {key for entry in history[-5:] for key in entry["ids"]}
+    titles, recipes = set(), []
+    with ThreadPoolExecutor(max_workers=len(SOURCES)) as pool:
+        groups = dict(zip(SOURCES, map(iter, pool.map(discover, SOURCES))))
+    inspected = 0
+    while groups and len(recipes) < 17 and inspected < 85:
+        for host, group in tuple(groups.items()):
+            candidate = next(group, None)
+            if candidate is None:
+                del groups[host]
+                continue
+            url, title = candidate
+            key = "nl-" + hashlib.sha256(url.rstrip("/").encode()).hexdigest()[:16]
+            if key in seen:
+                continue
+            inspected += 1
+            try:
+                recipe = recipe_info(url, title)
+            except (OSError, ValueError):
+                continue
+            if not recipe:
+                continue
+            normalized = re.sub(r"[^a-z0-9 ]", "", recipe["title"].lower())
+            if normalized in titles:
+                continue
+            titles.add(normalized)
+            seen.add(key)
+            recipes.append(recipe)
+            print(f"{len(recipes)}. {recipe['title']} · {recipe['time']} min · {url}", flush=True)
+            if len(recipes) >= 17:
+                break
+    if len(recipes) < 15:
+        raise ValueError(f"Slechts {len(recipes)} Nederlandstalige recepten geverifieerd; het vorige aanbod blijft live.")
+    return {"kind": "nl-bronnen", "week": week, "recipes": recipes,
+            "history": [*history, {"week": week, "ids": [item["id"] for item in recipes]}]}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
-    feed = localize(generate(args.output, args.force), model_translate)
+    feed = generate()
+    args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "weekaanbod.json").write_text(json.dumps(feed, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"{len(feed['recipes'])} Nederlandse recepten voor de week van {feed['week']}")
-    for recipe in feed["recipes"][:3]:
-        print(f"Voorbeeld: {recipe['title']} · {recipe['ingredients'][0]}")
+    print(f"{len(feed['recipes'])} Nederlandse aanraders voor de week van {feed['week']}")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (URLError, ValueError) as error:
+        sys.exit(str(error))
