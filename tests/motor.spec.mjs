@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { seed } from '../motor/gegevens.mjs';
-import { groupTasks, withMaintenanceDefaults } from '../motor/onderhoud.mjs';
-import { expenses, fixedForecast, fuelSummary, mileage, moneySum, nextCharge, taskStatus, tyrePosition, dotDate, today } from '../motor/rekenen.mjs';
+import { groupTasks, hondaRules, withMaintenanceDefaults } from '../motor/onderhoud.mjs';
+import { expenses, fixedForecast, fixedMileage, fuelSummary, hondaStatus, mileage, moneySum, nextCharge, taskStatus, tyrePosition, dotDate, today } from '../motor/rekenen.mjs';
 
 test('Motor · offerte, bandhistorie, vervaldatum en vaste kosten', () => {
   const state = seed();
@@ -172,8 +172,8 @@ test('Motor · persoonlijke onderhoudsintervallen, bestaande instellingen en win
 test('Motor · ingeklapte groepen en aanpasbaar interval op het onderhoudsscherm', async ({ page }) => {
   await page.goto('motor/');
   await page.getByRole('navigation').getByRole('button', { name:'Onderhoud' }).click();
-  const group = page.locator('summary').filter({ hasText:'Ketting en aandrijving' }).first();
-  const lube = page.locator('summary').filter({ hasText:'Ketting smeren' }).first();
+  const group = page.locator('summary').filter({ hasText:'Ketting en aandrijving' }).last();
+  const lube = page.locator('summary').filter({ hasText:/^Ketting smeren/ }).first();
   await expect(lube).toBeHidden();
   await group.click();
   await lube.click();
@@ -189,4 +189,31 @@ test('Motor · ingeklapte groepen en aanpasbaar interval op het onderhoudsscherm
   await page.getByRole('button', { name:'Uitgevoerd registreren' }).click();
   await expect(dialog.getByLabel('Naam onderhoud')).toHaveValue('Ketting smeren');
   await expect(dialog.getByRole('checkbox', { name:'Ketting smeren' })).toBeChecked();
+});
+
+test('Motor · vaste Honda-kilometerstanden en kalendertermijnen blijven gescheiden', () => {
+  const oil = hondaRules.find(rule => rule.id === 'olie');
+  const chain = hondaRules.find(rule => rule.id === 'smeren');
+  expect(oil).toMatchObject({ firstService:true, everyKm:12000, months:12, page:62 });
+  expect(chain).toMatchObject({ relativeKm:1000, page:63 });
+  expect(new Set(hondaRules.map(rule => rule.id)).size).toBe(hondaRules.length);
+  const state = seed();
+  expect(fixedMileage(12325, 1000, oil)).toBe(12000);
+  expect(fixedMileage(12325, 12325, oil)).toBe(24000);
+  expect(fixedMileage(12325, null, { everyKm:24000 })).toBe(24000);
+  expect(fixedMileage(51000, 12325, oil)).toBe(48000);
+  expect(hondaStatus(state, oil, '2026-10-01').dueDate).toBeNull();
+  state.maintenance[0].confirmed = true;
+  expect(hondaStatus(state, oil, '2026-10-01')).toMatchObject({ dueKm:24000, dueDate:'2027-09-28' });
+  expect(hondaStatus(state, chain, '2026-10-01').dueKm).toBe(13325);
+});
+
+test('Motor · officiële kilometergrens en doorklik naar Honda-tabel', async ({ page }) => {
+  await page.goto('motor/');
+  await page.getByRole('navigation').getByRole('button', { name:'Onderhoud' }).click();
+  await page.locator('summary').filter({ hasText:'Motor, filters en vloeistoffen' }).first().click();
+  await page.locator('summary').filter({ hasText:'Klepspeling controleren' }).first().click();
+  const task = page.locator('details[open].maintenance-task').filter({ hasText:'Klepspeling controleren' });
+  await expect(task.getByText('24.000 km', { exact:true })).toBeVisible();
+  await expect(task.getByRole('link', { name:/CB500F 2020 · p\. 62/ })).toHaveAttribute('href', /page=66$/);
 });

@@ -1,6 +1,6 @@
-import { groupTasks } from './onderhoud.mjs';
+import { groupTasks, hondaRules, hondaPage } from './onderhoud.mjs';
 import { categories, checklists, quoteLines, sources } from './gegevens.mjs';
-import { byDate, daysBetween, expenses, fixedForecast, fuelSummary, mileage, moneySum, nextCharge, plusDays, sum, taskStatus, today, tyrePosition } from './rekenen.mjs';
+import { byDate, daysBetween, expenses, fixedForecast, fuelSummary, hondaStatus, mileage, moneySum, nextCharge, plusDays, sum, taskStatus, today, tyrePosition } from './rekenen.mjs';
 
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -73,7 +73,10 @@ export function garage(state, photo) {
   const paid = expenses(state).filter(row => row.paid);
   const known = state.maintenance.filter(row => row.confirmed).sort((a,b) => byDate(b,a));
   const pending = state.maintenance.find(row => !row.confirmed);
-  const checks = state.tasks.map(task => ({ ...task, ...taskStatus(state, task) }));
+  const checks = [
+    ...state.tasks.map(task => ({ ...task, ...taskStatus(state, task) })),
+    ...hondaRules.map(rule => ({ name: rule.name + ' · Honda', ...hondaStatus(state, rule) }))
+  ];
   const urgent = checks.filter(row => row.status === 'Verlopen' || row.status === 'Binnenkort nodig').slice(0, 3);
   const reminders = dueReminders(state).slice(0, 3);
   const tyres = state.tyres.filter(row => row.active);
@@ -115,6 +118,33 @@ export function garage(state, photo) {
   ${button('Verbergen', 'hide-start', '', 'class="text-button"')}`) : ''}`;
 }
 
+function officialMaintenance(state) {
+  return `${heading('Honda-onderhoudsschema')}
+    <p class="quiet">CB500F 2020 · Europese uitvoering (ED). Vaste kilometerstanden blijven op de kilometerteller staan. Bij een kilometergrens en een kalendertermijn geldt de eerst bereikte grens. ${sourceLink('honda')}</p>
+    ${groupTasks(hondaRules).map(([category, rules]) => panel(details(
+      `<span>${category}</span><small class="quiet"> · ${rules.length}</small>`,
+      rules.map(rule => {
+        const row = hondaStatus(state, rule);
+        const plan = [
+          rule.preRide && 'Voor elke rit',
+          rule.firstService && 'Bij 1.000 km',
+          rule.everyKm && 'Op elke ' + measurement(rule.everyKm, 'km') + ' van de kilometerteller',
+          rule.relativeKm && 'Elke ' + measurement(rule.relativeKm, 'km') + ' sinds uitvoering',
+          rule.months === 12 && 'Jaarlijks',
+          rule.months > 12 && 'Elke ' + rule.months / 12 + ' jaar'
+        ].filter(Boolean);
+        const next = [row.dueKm !== null && measurement(row.dueKm, 'km'), row.dueDate && date(row.dueDate)].filter(Boolean);
+        return `<details class="maintenance-task"><summary><span>${esc(rule.name)}</span>${next.length ? badge(row.status) : ''}</summary>
+          <dl><dt>Honda-interval</dt><dd>${plan.join(' · ')}</dd>
+          <dt>Laatst bevestigd</dt><dd>${row.last ? date(row.last.date) + ' · ' + measurement(row.last.km, 'km') : 'Onbekend'}</dd>
+          ${rule.everyKm || rule.firstService || rule.relativeKm || rule.months ? `<dt>Volgend moment</dt><dd>${next.join(' of ') || 'Registreer eerst een uitvoering'}${rule.months && !row.dueDate && next.length ? ' · kalendertermijn onbekend' : ''}</dd>` : ''}</dl>
+          ${rule.note ? `<p>${esc(rule.note)}</p>` : ''}
+          <p>${link('Honda-gebruikershandleiding · CB500F 2020 · p. ' + rule.page, hondaPage(rule.page))}</p>
+          ${button(rule.preRide && next.length ? 'Periodiek onderhoud registreren' : 'Uitgevoerd registreren', 'log-task', rule.id)}</details>`;
+      }).join('')
+    ))).join('')}`;
+}
+
 export function maintenance(state, find, historyFilter = '') {
   const query = find.toLowerCase();
   const name = id => state.tasks.find(task => task.id === id)?.name || 'Verwijderde taak';
@@ -123,12 +153,11 @@ export function maintenance(state, find, historyFilter = '') {
     [row.title, row.provider, row.products, row.notes, ...row.tasks.map(name)].join(' ').toLowerCase().includes(query));
   return `${heading('Onderhoud', button('+ Registreren', 'edit', 'maintenance', primary))}
     <section class="panel"><div class="actions">${button('Ketting reinigen', 'quick', 'reinigen')}${button('Ketting smeren', 'quick', 'smeren')}</div></section>
-    ${heading('Honda-onderhoudsschema')}
-    ${panel(`<p>Voor de Europese CB500F uit 2020 zijn de originele tabel en symbolen nog niet geverifieerd.</p><p>${sourceLink('honda')} · ${sourceLink('manual')}</p>`)}
+    ${officialMaintenance(state)}
     ${heading('Persoonlijk preventief onderhoud', button('+ Eigen taak', 'edit', 'tasks'))}
     <p class="quiet">Eigen intervallen tellen vanaf de laatste bevestigde uitvoering. Bij een termijn in dagen én kilometers geldt de eerst bereikte grens.</p>
     <div class="actions">${button(state.settings.winterStart ? 'Winterstalling beëindigen' : 'Winterstalling starten', 'winter-storage')}</div>
-    ${groupTasks(state.tasks).map(([category, tasks]) => panel(details(
+    ${groupTasks(state.tasks.filter(task => !task.hondaOnly)).map(([category, tasks]) => panel(details(
       `<span>${category}</span><small class="quiet"> · ${tasks.length}</small>`,
       tasks.map(task => {
         const row = taskStatus(state, task);

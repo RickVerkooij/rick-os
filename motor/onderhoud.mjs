@@ -27,11 +27,73 @@ export function withMaintenanceDefaults(state) {
   for (const [id, interval] of Object.entries(defaults)) {
     if (interval.name && !tasks.some(task => task.id === id)) tasks.push({ id, km: null, days: null, ...interval });
   }
+  for (const { id, name, category } of hondaRules) {
+    if (!tasks.some(task => task.id === id)) tasks.push({ id, name, category, hondaOnly: true, km: null, days: null });
+  }
   return { ...state, tasks, settings: { ...state.settings, maintenanceDefaults: 1 } };
 }
 
 export function groupTasks(tasks) {
-  const grouped = groups.map(([name, ids]) => [name, tasks.filter(task => ids.includes(task.id))]);
-  const other = tasks.filter(task => !groups.some(([, ids]) => ids.includes(task.id)));
-  return [...grouped, ['Eigen werkzaamheden', other]].filter(([, items]) => items.length);
+  const grouped = new Map(groups.map(([name]) => [name, []]));
+  grouped.set('Eigen werkzaamheden', []);
+  for (const task of tasks) {
+    const category = groups.find(([, ids]) => ids.includes(task.id))?.[0] ?? task.category;
+    (grouped.get(category) ?? grouped.get('Eigen werkzaamheden')).push(task);
+  }
+  return [...grouped].filter(([, items]) => items.length);
 }
+
+export const hondaPage = page => 'https://www.manualslib.mx/manual/574903/Honda-Cb500F-2020.html?page=' + (page + 4);
+
+const [drive, tyres, engine, brakes, controls, general] = groups.map(([name]) => name);
+const annual = { everyKm: 12000, months: 12 };
+const at24 = { everyKm: 24000 };
+const beforeRide = { preRide: true };
+const europe = 'Voor de Europese uitvoering met landcode ED.';
+const garage = 'Honda schrijft uitvoering door een dealer voor.';
+const moreDust = 'Vaker bij gebruik in natte of stoffige gebieden.';
+const moreRain = 'Vaker bij rijden in de regen of met vol gas.';
+
+function rules(page, entries) {
+  return entries.map(([id, name, category, interval, note]) => ({ id, name, category, page, ...interval, note }));
+}
+
+export const hondaRules = [
+  ...rules(62, [
+    ['brandstofleiding', 'Brandstofleiding inspecteren', engine, annual],
+    ['brandstofpeil', 'Brandstofniveau controleren', engine, beforeRide],
+    ['gashendel', 'Werking gashendel controleren', controls, { ...annual, ...beforeRide }],
+    ['lucht', 'Luchtfilter vervangen', engine, at24, moreDust],
+    ['carterventilatie', 'Carterontluchting reinigen', engine, { everyKm: 12000 }, moreRain],
+    ['bougies', 'Bougies vervangen', engine, at24, garage],
+    ['kleppen', 'Klepspeling controleren', engine, at24, garage],
+    ['oliepeil', 'Motoroliepeil controleren', engine, beforeRide],
+    ['olie', 'Motorolie vervangen', engine, { ...annual, firstService: true }],
+    ['filter', 'Oliefilter vervangen', engine, { ...at24, firstService: true }],
+    ['stationair', 'Stationair toerental controleren', engine, annual],
+    ['koel', 'Koelvloeistof controleren', engine, { ...annual, ...beforeRide }],
+    ['koel-vervangen', 'Koelvloeistof vervangen', engine, { months: 36 }, 'Honda vermeldt dat vervanging technische kennis vereist.'],
+    ['koelsysteem', 'Koelsysteem inspecteren', engine, annual],
+    ['secundaire-lucht', 'Secundaire luchttoevoer inspecteren', engine, at24],
+    ['brandstofdamp', 'Brandstofdampregeling inspecteren', engine, at24, europe]
+  ]),
+  ...rules(63, [
+    ['controle-ketting', 'Aandrijfketting inspecteren', drive, { relativeKm: 1000, ...beforeRide }],
+    ['smeren', 'Aandrijfketting smeren', drive, { relativeKm: 1000 }],
+    ['kettinggeleider', 'Kettinggeleider inspecteren', drive, { everyKm: 12000 }],
+    ['remvloeistof-controle', 'Remvloeistof controleren', brakes, { ...annual, ...beforeRide }],
+    ['remvloeistof', 'Remvloeistof vervangen', brakes, { months: 24 }, 'Honda vermeldt dat vervanging technische kennis vereist.'],
+    ['remslijtage', 'Slijtage remblokken inspecteren', brakes, { ...annual, ...beforeRide }],
+    ['remsysteem', 'Remsysteem inspecteren', brakes, annual],
+    ['remlichtschakelaar', 'Remlichtschakelaar inspecteren', brakes, annual],
+    ['koplamp', 'Koplampafstelling controleren', controls, annual],
+    ['licht-claxon', 'Verlichting en claxon controleren', controls, beforeRide],
+    ['motorstopschakelaar', 'Motorstopschakelaar controleren', controls, beforeRide],
+    ['koppeling', 'Koppelingssysteem inspecteren', controls, { ...annual, ...beforeRide }],
+    ['zijstandaard', 'Zijstandaard inspecteren', controls, { ...annual, ...beforeRide }],
+    ['ophanging', 'Ophanging inspecteren', general, annual],
+    ['bevestigingen', 'Moeren, bouten en bevestigingen inspecteren', general, annual],
+    ['wielen-banden', 'Wielen en banden inspecteren', tyres, { ...annual, ...beforeRide }, garage],
+    ['balhoofdlager', 'Balhoofdlagers inspecteren', controls, annual, garage]
+  ])
+];
