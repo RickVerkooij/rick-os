@@ -1,3 +1,4 @@
+import { groupTasks } from './onderhoud.mjs';
 import { categories } from './gegevens.mjs';
 import { acceptFile, exportBackup, importBackup, load, save } from './opslag.mjs';
 import { dotDate, mileage, plusDays, today } from './rekenen.mjs';
@@ -126,13 +127,13 @@ const templates = {
       wrapFields(day('date','Datum',row.date,true),numeric('km','Kilometerstand (km)',row.km),text('title','Naam onderhoud',row.title),
         choice('category','Kostencategorie',row.category || 'Onderhoud',['Onderhoud','Banden','Reparaties']),price('amount','Totaal (€ incl. btw)',row.amount),
         choice('performed','Uitgevoerd door',row.performed,['Zelf','Garage']),text('provider','Naam garage',row.provider)) +
-      `<fieldset class="task-list"><legend>Werkzaamheden</legend>${state.tasks.map(task => `<label class="check"><input type="checkbox" name="task" value="${esc(task.id)}" ${selected.includes(task.id) ? 'checked' : ''}> ${esc(task.name)}</label>`).join('')}</fieldset>` +
+      `<fieldset class="task-list"><legend>Werkzaamheden</legend>${groupTasks(state.tasks).map(([category, tasks]) => `<details ${tasks.some(task => selected.includes(task.id)) ? 'open' : ''}><summary>${category}</summary>${tasks.map(task => `<label class="check"><input type="checkbox" name="task" value="${esc(task.id)}" ${selected.includes(task.id) ? 'checked' : ''}> ${esc(task.name)}</label>`).join('')}</details>`).join('')}</fieldset>` +
       textarea('products','Onderdelen en producten',row.products) + textarea('notes','Opmerkingen',row.notes) + documentField('Onderhoudsfoto of factuur') +
       check('confirmed','Bevestigd uitgevoerd en kosten gecontroleerd', row.confirmed ?? true));
   },
   tasks: row => text('name','Taaknaam',row.name,true) + wrapFields(numeric('km','Interval in kilometers',row.km,{min:1}),
     numeric('days','Interval in dagen',row.days,{min:1})) + textarea('why','Waarom of eigen instructie',row.why) +
-    '<p class="quiet">Lege intervallen blijven onbekend. Een eigen instelling vervangt het getoonde fabrieksinterval voor jouw planning.</p>',
+    '<p class="quiet">Laat een veld leeg als je voor die eenheid geen eigen termijn wilt instellen.</p>',
   tyres: row => wrapFields(choice('position','Plaats',row.position,['Voor','Achter']),text('model','Merk en model',row.model,true),
     text('size','Maat',row.size),text('dot','Volledige DOT-code',row.dot),day('made','Productiedatum',row.made),
     day('date','Montagedatum',row.date),numeric('km','Kilometerstand bij montage',row.km),
@@ -377,6 +378,15 @@ document.addEventListener('click', event => {
       if (key === 'measure') openForm(key,'',{tyre:recordId,row:defaults()});
       else openForm(key,recordId);
       break;
+    case 'winter-storage':
+      void commit(next => { next.settings.winterStart = next.settings.winterStart ? '' : today(); },
+        state.settings.winterStart ? 'Winterstalling beëindigd.' : 'Winterstalling gestart.');
+      break;
+    case 'log-task': {
+      const task = state.tasks.find(item => item.id === id);
+      if (task) openForm('maintenance', '', { row: { ...defaults(), title: task.name, tasks: [id] } });
+      break;
+    }
     case 'quick': {
       const task = state.tasks.find(item => item.id === id);
       if (!task) break;

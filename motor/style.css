@@ -152,3 +152,20 @@ fieldset { min-width: 0; margin: .7rem 0; border: 1px solid var(--border); borde
   .hero img { height: min(78%, 250px); object-fit: contain; object-position: center top; }
   .hero::after { background: linear-gradient(0deg,#0d1320 1%,#0d1320de 26%,#0d132000 61%); }
 }
+
+.maintenance-task {
+  border-top: 1px solid var(--border);
+  padding-block: .55rem;
+}
+.maintenance-task summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: .35rem;
+}
+.maintenance-task summary span:first-child::before {
+  content: '▸ ';
+}
+.maintenance-task[open] summary span:first-child::before {
+  content: '▾ ';
+}

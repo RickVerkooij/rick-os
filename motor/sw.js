@@ -1,8 +1,8 @@
 const PREFIX = 'mijn-motor-shell-';
-const CACHE = PREFIX + 'v1';
+const CACHE = PREFIX + 'v2';
 const base = new URL(self.registration.scope);
 const files = [
-  'index.html', 'style.css', 'app.mjs', 'opslag.mjs', 'gegevens.mjs', 'rekenen.mjs', 'schermen.mjs',
+  'index.html', 'style.css', 'app.mjs', 'opslag.mjs', 'gegevens.mjs', 'rekenen.mjs', 'schermen.mjs', 'onderhoud.mjs',
   'manifest.webmanifest', 'motor.webp', 'icons/motor-192.png', 'icons/motor-512.png'
 ].map(path => new URL(path, base).href);
 

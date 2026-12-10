@@ -8,9 +8,9 @@ export const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) 
 export const sum = (items, prop) => items.reduce((total, item) => total + (item[prop] || 0), 0);
 export const moneySum = items => items.reduce((total, item) => total + Math.round((item.amount || 0) * 100), 0) / 100;
 
-export function mileage(state) {
+export function mileage(state, through) {
   const candidates = [...state.odometer, ...state.fuel, ...state.maintenance.filter(item => item.confirmed)];
-  return candidates.filter(item => item.date && Number.isFinite(item.km)).sort((a, b) => byDate(b, a) || b.km - a.km)[0] || null;
+  return candidates.filter(item => item.date && (!through || item.date <= through) && Number.isFinite(item.km)).sort((a, b) => byDate(b, a) || b.km - a.km)[0] || null;
 }
 
 export function tyrePosition(state, tyre) {
@@ -26,14 +26,29 @@ export function tyrePosition(state, tyre) {
 }
 
 export function taskStatus(state, task, day = today()) {
-  const last = state.maintenance.filter(row => row.confirmed && row.tasks.includes(task.id)).sort((a,b) => byDate(b,a) || b.km-a.km)[0];
-  const current = mileage(state);
-  const dueDate = last?.date && task.days ? plusDays(last.date, task.days) : null;
-  const dueKm = last && task.km && Number.isFinite(last.km) ? last.km + task.km : null;
+  const log = state.maintenance.filter(row => row.confirmed && row.date <= day && row.tasks.includes(task.id));
+  const last = log.sort((a,b) => byDate(b,a) || (b.km ?? -1) - (a.km ?? -1))[0];
+  const lastWithKm = log.find(row => Number.isFinite(row.km));
+  const metric = { druk: 'pressure', profiel: 'profile' }[task.id];
+  const measurements = metric ? ['Voor', 'Achter'].map(position => state.tyres
+    .filter(tyre => tyre.active && tyre.position === position && (!tyre.provisional || state.maintenance.some(row => row.id === tyre.service && row.confirmed)))
+    .flatMap(tyre => tyre.measurements)
+    .filter(row => row.date <= day && Number.isFinite(row[metric]))
+    .sort((a,b) => byDate(b,a))[0]) : [];
+  const measured = measurements.length && measurements.every(Boolean) ? measurements.sort(byDate)[0].date : '';
+  let dateAnchor = [last?.date, measured].filter(Boolean).sort().at(-1);
+  if (task.id === 'accu-winter') {
+    const start = state.settings.winterStart;
+    if (!start || start > day) return { last, dueDate: null, dueKm: null, remainingDays: null, remainingKm: null, status: 'Winterstalling uit' };
+    dateAnchor = dateAnchor && dateAnchor > start ? dateAnchor : start;
+  }
+  const current = mileage(state, day);
+  const dueDate = dateAnchor && task.days ? plusDays(dateAnchor, task.days) : null;
+  const dueKm = lastWithKm && task.km ? lastWithKm.km + task.km : null;
   const remainingDays = dueDate ? daysBetween(day, dueDate) : null;
-  const remainingKm = (dueKm !== null && current && current.km >= last.km) ? dueKm - current.km : null;
+  const remainingKm = (dueKm !== null && current && current.km >= lastWithKm.km) ? dueKm - current.km : null;
   const status = (remainingDays !== null && remainingDays <= 0) || (remainingKm !== null && remainingKm <= 0)
-    ? 'Verlopen' : (remainingDays !== null && remainingDays <= 30) || (remainingKm !== null && remainingKm <= 500)
+    ? 'Verlopen' : (remainingDays !== null && remainingDays <= Math.min(30, Math.ceil(task.days / 5))) || (remainingKm !== null && remainingKm <= Math.min(500, Math.ceil(task.km / 2)))
       ? 'Binnenkort nodig' : ((!task.days || remainingDays !== null) && (!task.km || remainingKm !== null) &&
         (remainingDays !== null || remainingKm !== null)) ? 'In orde' : 'Onbekend';
   return { last, dueDate, dueKm, remainingDays, remainingKm, status };
@@ -130,4 +145,38 @@ export function dotDate(code) {
   const date = plusDays(monday, (week - 1) * 7);
   if (Number(plusDays(date, 3).slice(0, 4)) !== year || date > today()) return null;
   return date;
+}
+
+export function fixedMileage(currentKm, lastKm, { everyKm, firstService = false }) {
+  // A later inspection covers the milestone already reached, without shifting the next one.
+  const completed = lastKm ?? 0;
+  const previous = everyKm && Number.isFinite(currentKm) ? Math.floor(currentKm / everyKm) * everyKm : 0;
+  if (previous > completed) return previous;
+  if (firstService && completed < 1000) return 1000;
+  return everyKm ? (Math.floor(completed / everyKm) + 1) * everyKm : null;
+}
+
+function plusMonths(day, months) {
+  const [year, month, date] = day.split('-').map(Number);
+  const end = new Date(Date.UTC(year, month - 1 + months + 1, 0));
+  end.setUTCDate(Math.min(date, end.getUTCDate()));
+  return iso(end);
+}
+
+export function hondaStatus(state, rule, day = today()) {
+  const confirmed = state.maintenance.filter(row => row.confirmed && row.date <= day && row.tasks.includes(rule.id))
+    .sort((a,b) => byDate(b,a) || (b.km ?? -1) - (a.km ?? -1));
+  const last = confirmed[0];
+  const lastKm = confirmed.find(row => Number.isFinite(row.km))?.km;
+  const currentKm = mileage(state, day)?.km;
+  const dueKm = rule.relativeKm ? (lastKm == null ? null : lastKm + rule.relativeKm) :
+    fixedMileage(currentKm, lastKm, rule);
+  const dueDate = rule.months && last?.date ? plusMonths(last.date, rule.months) : null;
+  const remainingKm = dueKm !== null && Number.isFinite(currentKm) ? dueKm - currentKm : null;
+  const remainingDays = dueDate ? daysBetween(day, dueDate) : null;
+  const due = [remainingKm, remainingDays].filter(value => value !== null);
+  const status = due.some(value => value <= 0) ? 'Verlopen' :
+    (remainingKm !== null && remainingKm <= 500) || (remainingDays !== null && remainingDays <= 30) ? 'Binnenkort nodig' :
+    due.length && (!rule.months || dueDate) ? 'In orde' : 'Onbekend';
+  return { last, dueKm, dueDate, remainingKm, remainingDays, status };
 }

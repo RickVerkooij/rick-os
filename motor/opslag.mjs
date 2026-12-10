@@ -1,3 +1,4 @@
+import { withMaintenanceDefaults } from './onderhoud.mjs';
 import { seed } from './gegevens.mjs';
 
 const slot = 'garage';
@@ -25,8 +26,10 @@ export async function load() {
     let result;
     request.onsuccess = () => {
       result = request.result;
-      if (!result) {
-        result = { ...seed(), revision: 0 };
+      const stored = result ?? { ...seed(), revision: -1 };
+      const updated = withMaintenanceDefaults(stored);
+      if (updated !== result) {
+        result = { ...updated, revision: stored.revision + 1 };
         store.put(result, slot);
       }
     };
@@ -87,7 +90,7 @@ function validate(data) {
   if (!record(data) || data.version !== 1 || !record(data.bike) || !record(data.settings) ||
       !isText(data.bike.model) || !textFields(data.bike, ['type','license','color','shed','photo','fuel','purchaseFrom']) ||
       !quantities(data.bike, ['purchasePrice', 'purchaseKm', 'year']) || !optionalDate(data.bike.purchaseDate) ||
-      !quantities(data.settings, ['budget','residual']) || !record(data.settings.checks)) return false;
+      !optionalDate(data.settings.winterStart) || !quantities(data.settings, ['budget','residual']) || !record(data.settings.checks)) return false;
   const valid = {
     odometer: row => isDate(row.date) && isNumber(row.km),
     tasks: row => isText(row.name) && textFields(row, ['why']) && quantities(row, ['days','km']),
@@ -150,5 +153,5 @@ export async function importBackup(file) {
     await acceptFile(file);
     documents.push({ ...fields, blob: file });
   }
-  return { ...backup.data, documents };
+  return withMaintenanceDefaults({ ...backup.data, documents });
 }
