@@ -6,12 +6,12 @@ import json
 import re
 import sys
 import time
-from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import unquote, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import unquote, urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
@@ -176,6 +176,9 @@ def recipe_info(url, title):
     if not affinity(title):
         return None
     duration = minutes(data.get("totalTime"))
+    prep, cook = minutes(data.get("prepTime")), minutes(data.get("cookTime"))
+    if duration is None and prep is not None and cook is not None:
+        duration = prep + cook
     if duration and duration > 70:
         return None
     ingredients = data.get("recipeIngredient", [])
@@ -238,18 +241,20 @@ def generate():
         return previous
     seen = {key for entry in history[-5:] for key in entry["ids"]}
     titles, recipes = set(), []
-    counts = Counter()
-    groups = {host: iter(discover(host)) for host in SOURCES}
-    while groups and len(recipes) < 17:
+    with ThreadPoolExecutor(max_workers=len(SOURCES)) as pool:
+        groups = dict(zip(SOURCES, map(iter, pool.map(discover, SOURCES))))
+    inspected = 0
+    while groups and len(recipes) < 17 and inspected < 85:
         for host, group in tuple(groups.items()):
             candidate = next(group, None)
-            if candidate is None or counts[host] >= 12 and len(groups) > 1:
+            if candidate is None:
                 del groups[host]
                 continue
             url, title = candidate
             key = "nl-" + hashlib.sha256(url.rstrip("/").encode()).hexdigest()[:16]
             if key in seen:
                 continue
+            inspected += 1
             try:
                 recipe = recipe_info(url, title)
             except (OSError, ValueError):
@@ -261,7 +266,6 @@ def generate():
                 continue
             titles.add(normalized)
             seen.add(key)
-            counts[host] += 1
             recipes.append(recipe)
             print(f"{len(recipes)}. {recipe['title']} · {recipe['time']} min · {url}", flush=True)
             if len(recipes) >= 17:
