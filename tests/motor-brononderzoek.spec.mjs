@@ -1,41 +1,34 @@
 import { test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
-test('Modeljaar en officiële gegevens selecteren', async ({ browser }) => {
+test('Lees de modelgebonden Honda-handleiding', async ({ browser }) => {
   test.skip(process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch');
   test.setTimeout(60_000);
-  async function inspectHonda() {
+  const links = [
+    'https://www.bike-parts-honda.com/catalog/honda-user-manuals/owner-CB500FK-FAK-EN-honda-user-manuals',
+    'https://www.bike-parts-honda.com/honda-motorcycle/500-MOTO/CB/2020/CB500FAK/42071',
+    'https://www.hondamotopub.com/model/HMEE/MKP223/',
+    'https://www.belastingdienst.nl/wps/wcm/connect/nl/auto-en-vervoer/content/hulpmiddel-motorrijtuigenbelasting-berekenen'
+  ];
+  await Promise.all(links.map(async (url,index) => {
     const page = await browser.newPage();
-    await page.goto('https://www.hondamotopub.com/HMEE/', {waitUntil:'domcontentloaded'});
-    await page.locator('#model_name').selectOption('CB500FA');
-    await page.waitForTimeout(500);
-    console.log('HONDAJAAR', await page.locator('#model_year').innerText());
-    if (await page.locator('#model_year option[value="2020"]').count()) await page.locator('#model_year').selectOption('2020');
-    console.log('HONDABUTTONS', await page.locator('button,input[type=submit]').evaluateAll(x=>x.map(e=>[e.textContent.trim(),e.value,e.id]).slice(-25)));
-    await page.evaluate(() => [...document.querySelectorAll('button,input[type=submit],a')].find(x => /^search$/i.test((x.textContent || x.value || '').trim()))?.click());
-    await page.waitForTimeout(800);
-    console.log('HONDAURL',page.url());
-    const links = await page.locator('a').evaluateAll(x=>x.map(e=>[e.textContent.trim(),e.href]).filter(([t,u])=>/CB500|downloads|\.pdf|Owner.s Manual|Parts Catal/i.test(t+' '+u)).slice(0,40));
-    console.log('HONDALINKS',JSON.stringify(links));
-    for (const [label,url] of links.filter(x => /\.pdf/i.test(x[1])).slice(0,4)) {
-      const result = await fetch(url);
-      if (!result.ok) continue;
-      const path='/tmp/moto-owner.pdf';
-      await fs.writeFile(path,new Uint8Array(await result.arrayBuffer()));
-      try {
-        const txt = execFileSync('pdftotext',['-layout',path,'-'],{encoding:'utf8'});
-        console.log('MOTOPDF',label,url,txt.split('\n').filter(line => /CB500F|Maintenance Schedule|Chain Slack|Air Pressure|Tire pressure|Fuel Tank|Oil Capacity|189 kg|35 kW|24,000|12,000|6,000|Wheel Nut|Slack|km\)|kPa|spark plug/i.test(line)).slice(0,95).join('\n'));
-      } catch (error) { console.log('PDFERROR',error.message.slice(0,400)); }
-    }
-  }
-  async function inspectTax() {
-    const page = await browser.newPage();
-    await page.goto('https://www.belastingdienst.nl/wps/wcm/connect/nl/auto-en-vervoer/content/hulpmiddel-motorrijtuigenbelasting-berekenen',{waitUntil:'domcontentloaded'});
-    await page.waitForTimeout(2000);
-    for(const frame of page.frames()) {
-      console.log('TAXFRAME',frame.url(),(await frame.locator('body').innerText()).slice(0,2600));
-      console.log('TAXLINKS',JSON.stringify((await frame.locator('a,button,label').evaluateAll(list=>list.map(x=>[x.textContent.trim(),x.href]).filter(x=>/reken|motor|voertuig/i.test(x[0])))).slice(0,22)));
-    }
-  }
-  await Promise.allSettled([inspectHonda(),inspectTax()]).then(result=>console.log('BRONUITKOMST',JSON.stringify(result.map(x=>x.status==='rejected'?x.reason.message:x.status))));
+    try {
+      page.on('response', r=>{ if(/\.pdf|mrb|tax|tarief|reken/.test(r.url())) console.log('PUBLICNET',r.status(),r.url()); });
+      await page.goto(url,{waitUntil:'domcontentloaded',timeout:16000});
+      await page.waitForTimeout(1000);
+      console.log('PUBLICPAGE',page.url(),(await page.locator('body').innerText()).split('\n').filter(line=>/Color|kat|tank|teken|NH|PB|model|msrp|manual|soort voertuig|Motor|Zuid-Holland/i.test(line)).slice(0,20).join(' | '));
+      const references = await page.locator('iframe,a,embed,object').evaluateAll(nodes=>nodes.map(el=>el.href||el.src||el.data||''));
+      const pdfs = [...new Set(references.filter(link=>/\.pdf/i.test(link)))];
+      console.log('PUBLICFILES',JSON.stringify(references.filter(link=>/owner|pdf|manual|flip|mrb|reken/i.test(link)).slice(0,30)));
+      for(const file of pdfs.slice(0,2)) {
+        const response = await fetch(file); if(!response.ok) continue;
+        const path=`/tmp/rickmotor-${index}.pdf`; await fs.writeFile(path,new Uint8Array(await response.arrayBuffer()));
+        const pdf=execFileSync('pdftotext',['-layout',path,'-'],{encoding:'utf8'});
+        console.log('PUBLICPDF',file,pdf.split('\n').filter(line=>/CB500|Maintenance Schedule|Chain Slack|Air Pressure|Tire pressure|Fuel Tank|Oil Capacity|189 kg|35 kW|24,000|12,000|6,000|Wheel Nut|Slack|km\)|kPa|spark plug/i.test(line)).slice(0,110).join('\n'));
+      }
+      const scripts = await page.locator('script').evaluateAll(nodes=>nodes.flatMap(node=>[node.src,...(node.textContent||'').split('\n').filter(line=>/\.pdf|mrb|calculator|rekenhulp|flipbook/i.test(line)).map(x=>x.trim().slice(0,250))]).filter(Boolean));
+      console.log('PUBLICSCRIPTS',JSON.stringify(scripts.slice(-30)));
+    } catch (error) { console.log('PUBLICERR', url, error.message.slice(0,280)); }
+    finally { await page.close(); }
+  }));
 });
