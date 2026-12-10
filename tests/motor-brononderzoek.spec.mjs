@@ -6,14 +6,13 @@ test('Openbare documentatie verkennen', async () => {
   test.skip(process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch');
   test.setTimeout(60_000);
   const links = [
-    'https://www.hondamotopub.com/om/HMEE/CB500F/2020',
-    'https://www.honda.co.uk/motorcycles/my-bike/honda-motorcycles-owners-manuals.html',
-    'https://www.honda.nl/motorcycles/my-bike/honda-motorcycles-owners-manuals.html',
-    'https://cdn.powersports.honda.com/documentum/MWOM/ml.remawmom.2020_31MKPB10_CB500F.pdf',
-    'https://owners.honda.com/vehicle-information/information/2020/CB500F/manuals',
-    'https://hondanews.eu/eu/en/motorcycles/media/pressreleases',
+    'https://www.hondamotopub.com/HMEE/', 'https://www.hondamotopub.com/om/HMEE/CB500FA/2020',
+    'https://www.hondamotopub.com/om/HMEE/CB500F',
+    'https://www.honda.co.uk/motorcycles/owners/owners-manual.html',
+    'https://www.honda.co.uk/motorcycles/range/street/cb500f/specifications.html',
     'https://www.belastingdienst.nl/wps/wcm/connect/nl/auto-en-vervoer/content/hulpmiddel-motorrijtuigenbelasting-berekenen',
-    'https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/prive/auto_en_vervoer/belastingen_op_auto_en_motor/motorrijtuigenbelasting/tarieven_motorrijtuigenbelasting/'
+    ...['2020_31MKPA10','2020_31MKPA20','2020_31MKPB00','2020_31MKPB10','2020_31MKPB20','2020_31MKPC10','2019_31MKPA10','2020_31MKPA00']
+      .map(code => `https://cdn.powersports.honda.com/documentum/MWOM/ml.remawmom.${code}_CB500F.pdf`)
   ];
   await Promise.all(links.map(async (url, index) => {
     try {
@@ -31,6 +30,8 @@ test('Openbare documentatie verkennen', async () => {
       const anchors = [...html.matchAll(/(?:href|src)="([^"]+)"/ig)].map(m => m[1])
         .filter(link => /cb500|handleiding|rates|mrb|motorfiets|\.pdf|script.*\.js/i.test(link));
       console.log('BRONLINKS', response.url, anchors.slice(0, 25).join(' '));
+      console.log('DATA', html.split('\n').filter(line => /cb500f|hondamotopub|MRB-reken|motorrijtuigenbelasting.*src|rekenhulp|mrbCalculator/i.test(line)).map(x=>x.trim().slice(0,320)).slice(0,24).join(' | '));
+      console.log('SCRIPTS', [...html.matchAll(/<script[^>]+src="([^"]+)"/ig)].slice(-12).map(m=>m[1]).join(' '));
       console.log('BRONTITEL', html.match(/<title[^>]*>[^<]+/i)?.[0]);
     } catch (error) {
       console.log('BRONFOUT', url, error.message);
