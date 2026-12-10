@@ -21,7 +21,8 @@ BOOK = "https://en.wikibooks.org"
 COMMONS = "https://commons.wikimedia.org"
 LIVE = "https://rickverkooij.github.io/rick-os/recepten"
 AGENT = "RickOSWeekrecepten/1.0 (https://github.com/RickVerkooij/rick-os)"
-MINIMUM, TARGET = 15, 20
+MINIMUM, TARGET = 15, 17
+LAST_REQUEST = {}
 SEARCHES = [
     ("Kip", "chicken"), ("Gehakt", "ground beef"), ("Pasta", "pasta"),
     ("Rijst", "rice"), ("Aardappelen", "potato"), ("Peulvruchten", "beans"),
@@ -33,7 +34,12 @@ LICENSES = re.compile(r"^(CC BY(?:-SA)? [234]\.\d(?: [A-Z]{2})?|CC0|Public domai
 
 
 def get(url, maximum=8_000_000):
+    host = urlparse(url).hostname
     for attempt in range(3):
+        wait = LAST_REQUEST.get(host, 0) + .55 - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        LAST_REQUEST[host] = time.monotonic()
         try:
             request = Request(url, headers={"User-Agent": AGENT})
             with urlopen(request, timeout=18) as response:
@@ -46,7 +52,10 @@ def get(url, maximum=8_000_000):
                 raise
             if attempt == 2:
                 raise
-            time.sleep(2 ** attempt)
+            retry_after = error.headers.get("Retry-After", "") if isinstance(error, HTTPError) else ""
+            if retry_after.isdecimal() and int(retry_after) > 90:
+                raise
+            time.sleep(max(2 ** attempt, int(retry_after) if retry_after.isdecimal() else 0))
 
 
 def api(site, **query):
@@ -261,11 +270,11 @@ def last_feed():
         raise
 
 
-def candidates(namespace):
+def candidates(namespace, offset=0):
     groups = []
     for category, query in SEARCHES:
         pages = api(BOOK, action="query", generator="search", gsrsearch=query, gsrnamespace=namespace,
-                    gsrlimit=40, prop="pageimages", piprop="thumbnail|name", pithumbsize=960,
+                    gsrlimit=40, gsroffset=offset, prop="pageimages", piprop="thumbnail|name", pithumbsize=960,
                     pilicense="free").get("query", {}).get("pages", [])
         pages = sorted(pages, key=lambda page: page.get("index", 999))
         groups.append((category, deque(page for page in pages if page.get("pageimage"))))
@@ -277,17 +286,16 @@ def browse_cookbook(namespace, week):
                    gaplimit=100, prop="pageimages", piprop="name", pilicense="free")
     if namespace == 0:
         options["gapprefix"] = "Cookbook:"
-    pages = []
     continuation = {}
-    for _ in range(45):
+    selection = Random(week)
+    for _ in range(30):
         data = api(BOOK, **options, **continuation)
-        pages.extend(page for page in data.get("query", {}).get("pages", []) if page.get("pageimage"))
+        pages = [page for page in data.get("query", {}).get("pages", []) if page.get("pageimage")]
+        selection.shuffle(pages)
+        yield from pages
         continuation = data.get("continue")
         if not continuation:
             break
-    Random(week).shuffle(pages)
-    print(f"Aanvullende kandidaten uit het live kookboek: {len(pages)}", flush=True)
-    return deque(pages)
 
 
 def restore_week(previous, location):
@@ -339,15 +347,23 @@ def generate(output, force=False):
             print(f"Bron overgeslagen: {page['title']} ({error})", file=sys.stderr)
         time.sleep(.15)
 
-    while any(items for _, items in groups) and len(recipes) < TARGET:
-        for _, items in groups:
-            if items and len(recipes) < TARGET:
-                consider(items.popleft())
-    if len(recipes) < TARGET:
-        for page in browse_cookbook(namespace, week):
-            consider(page)
-            if len(recipes) >= TARGET or len(checked - seen) > 230:
-                break
+    def search(groups_to_visit):
+        while any(items for _, items in groups_to_visit) and len(recipes) < TARGET:
+            for _, items in groups_to_visit:
+                if items and len(recipes) < TARGET:
+                    consider(items.popleft())
+
+    search(groups)
+    if len(recipes) < MINIMUM:
+        try:
+            search(candidates(namespace, offset=40))
+            if len(recipes) < MINIMUM:
+                for page in browse_cookbook(namespace, week):
+                    consider(page)
+                    if len(recipes) >= TARGET or len(checked - seen) > 230:
+                        break
+        except (HTTPError, URLError, TimeoutError) as error:
+            print(f"Aanvullende bronzoekactie tijdelijk onderbroken: {error}", file=sys.stderr)
     if len(recipes) < MINIMUM:
         raise ValueError(f"Slechts {len(recipes)} bruikbare recepten. Het vorige aanbod blijft gepubliceerd.")
     return {"week": week, "recipes": recipes, "history": [*history, {"week": week, "ids": [r["id"] for r in recipes]}]}
