@@ -1,11 +1,12 @@
 const CACHE_PREFIX = 'recepten-shell-';
-const CACHE = CACHE_PREFIX + 'v2';
+const CACHE = CACHE_PREFIX + 'v3';
 const shell = new URL('./index.html', self.registration.scope).href;
 const files = [
   './index.html',
   './style.css',
   './app.js',
   './backup.js',
+  './basis.js',
   './manifest.webmanifest',
   './icons/recepten-180.png',
   './icons/recepten-192.png',
@@ -34,6 +35,31 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   const isAppPage = request.mode === 'navigate' &&
     (url.origin + url.pathname === self.registration.scope || url.origin + url.pathname === shell);
+  const app = new URL(self.registration.scope);
+  const local = url.origin === app.origin && url.pathname.startsWith(app.pathname);
+  const path = local ? url.pathname.slice(app.pathname.length) : '';
+
+  if (path === 'weekaanbod.json') {
+    event.respondWith((async () => {
+      const cache = await caches.open('recepten-weekaanbod-v1');
+      try {
+        const response = await fetch(request);
+        if (!response.ok) throw new Error('Weekaanbod tijdelijk onbereikbaar');
+        await cache.put(request, response.clone());
+        return response;
+      } catch {
+        return await cache.match(request) || new Response(null, { status: 503 });
+      }
+    })());
+    return;
+  }
+  if (/^weekfoto\/[0-9]+-[a-f0-9]{10}\.jpg$/.test(path)) {
+    event.respondWith((async () => {
+      const cache = await caches.open('recepten-bewaarde-fotos-v1');
+      return await cache.match(request) || fetch(request);
+    })());
+    return;
+  }
   if (!isAppPage && !files.includes(url.href)) return;
 
   event.respondWith((async () => {

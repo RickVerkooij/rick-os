@@ -6,6 +6,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: "23 5 * * 1"
 
 permissions:
   contents: read
@@ -19,6 +21,8 @@ jobs:
     name: Rick OS-controles
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      weekaanbod_sha: ${{ steps.weekaanbod.outputs.sha }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -42,6 +46,13 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - run: npm test
+      - name: Bereid het openbare weekaanbod voor
+        id: weekaanbod
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        run: |
+          python3 scripts/weekrecepten.py dist/rick-os/recepten
+          sha=$(sha256sum dist/rick-os/recepten/weekaanbod.json | cut -d ' ' -f 1)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         if: github.ref == 'refs/heads/main'
         with:
@@ -65,14 +76,17 @@ jobs:
       - name: Controleer de gepubliceerde commit
         env:
           SITE_URL: ${{ steps.deployment.outputs.page_url }}
+          WEEKAANBOD_SHA: ${{ needs.checks.outputs.weekaanbod_sha }}
         run: |
           set -euo pipefail
           for attempt in {1..18}; do
             if curl --fail --silent --show-error --max-time 10 "${SITE_URL%/}/versie.json?commit=$GITHUB_SHA" |
-                jq -e --arg sha "$GITHUB_SHA" '.commit == $sha' >/dev/null; then
+                jq -e --arg sha "$GITHUB_SHA" '.commit == $sha' >/dev/null &&
+               curl --fail --silent --show-error --max-time 10 "${SITE_URL%/}/recepten/weekaanbod.json?sha=$WEEKAANBOD_SHA" |
+                sha256sum --check --status <(echo "$WEEKAANBOD_SHA  -"); then
               exit 0
             fi
             sleep 10
           done
-          echo "GitHub Pages levert de verwachte commit nog niet."
+          echo "GitHub Pages levert de verwachte commit of het weekaanbod nog niet."
           exit 1

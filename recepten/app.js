@@ -1,39 +1,419 @@
-const R=(id,title,emoji,n,price,time,ingredients,steps,own=false)=>({id,title,emoji,n,price,time,ingredients,steps,own});
-const base=[
-R('a','Kip-pasta met geroosterde aubergine','🍆',4,3.8,40,[[350,'g','pasta'],[2,'st','kipfilet'],[1,'st','aubergine'],[1,'st','ui'],[2,'tenen','knoflook'],[100,'ml','witte wijn'],[200,'ml','kookroom'],[50,'g','Parmezaan']],['Rooster de aubergine boven gas of in de oven tot zacht; laat afkoelen, pel en hak.','Kook pasta. Bak kip, ui en knoflook.','Laat wijn 2–3 minuten inkoken, voeg aubergine en room toe.','Meng met kaas, pasta en wat pastawater; breng op smaak met basilicum en tijm.'],true),
-R('b','Panang fried chicken','🍗',4,4.2,45,[[4,'st','kipdijfilet'],[4,'tenen','knoflook'],[4,'el','vissaus'],[2,'el','lichte sojasaus'],[1,'tl','suiker'],[100,'g','rijstmeel'],[100,'g','maizena'],[2,'tl','bakpoeder'],[3,'el','Panang currypasta'],[600,'ml','kokosmelk'],[2,'el','bruine suiker'],[6,'st','kaffirlimoenblad']],['Marineer platgemaakte kip met knoflook, helft vissaus, sojasaus, suiker en witte peper.','Meng rijstmeel, maizena, bakpoeder en zout. Haal kip erdoor.','Frituur op 170–180°C tot gaar (kerntemperatuur 75°C).','Bak currypasta, voeg kokosmelk, bruine suiker, resterende vissaus en limoenblad toe. Serveer bij kip.'],true),
-R('c','Surimipasta met zwarte olijven','🫒',3,2.7,25,[[275,'g','pasta'],[175,'g','surimi'],[75,'g','zwarte olijven'],[1,'st','ui'],[2,'tenen','knoflook'],[100,'ml','kookroom']],['Kook pasta. Bak ui en knoflook.','Voeg olijven, room en surimi toe en verwarm kort.','Meng met pasta en breng op smaak.'],true),
-R('d','Geroosterde courgettepasta met kip en pistache','🥒',10,3.9,45,[[1200,'g','pasta'],[2250,'g','courgette'],[5,'st','rode paprika'],[1500,'g','kipdijfilet'],[225,'g','Parmezaan'],[500,'g','ricotta'],[150,'g','pistache'],[8,'tenen','knoflook'],[2,'st','citroen'],[2,'bos','basilicum']],['Rooster courgette, paprika en knoflook 30–40 min op 220°C.','Pureer courgette, knoflook, helft paprika, kaas, basilicum, citroen en olie.','Kook pasta en bak kip. Meng met saus en overige paprika.','Werk af met ricotta, pistache en citroenrasp.'],true),
-R('e','Eiwitrijke kip-spinaziepasta','🥬',2,3,25,[[300,'g','spinazie'],[200,'g','volkoren pasta'],[250,'g','kip'],[2,'tenen','knoflook'],[1,'st','ui'],[150,'ml','kookroom'],[50,'g','kaas']],['Kook pasta en bak kip.','Bak ui en knoflook, voeg spinazie en room toe.','Meng met kaas, kip en pasta.'],true),
-R('f','Romige kipstoof met champignons','🍲',2,3.6,40,[[350,'g','kipdijfilet'],[500,'g','aardappel'],[250,'g','champignons'],[200,'g','wortel'],[1,'st','ui'],[150,'ml','kookroom'],[200,'ml','bouillon']],['Bak kip rondom bruin. Bak ui en champignons mee.','Voeg aardappel, wortel en bouillon toe; stoof afgedekt tot gaar.','Roer room erdoor en laat indikken.'],true)];
-let db;try{db=JSON.parse(localStorage.getItem('rickKitchenV1'))}catch{};db=db||{recipes:[...base],favs:[],hidden:[],list:[],settings:{budget:4.5,people:1,time:45},week:-1};let tab='Mijn recepten';const $=id=>document.getElementById(id);const storeData=data=>localStorage.setItem('rickKitchenV1',JSON.stringify(data));const save=()=>storeData(db);const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-
-db.offers=db.offers||[];
-const norm=x=>String(x).toLowerCase().trim();
-const today=()=>new Date().toLocaleDateString('sv-SE');
-const activeOffers=()=>db.offers.filter(o=>o.start<=today()&&o.end>=today());
-const matchOffer=a=>activeOffers().filter(o=>norm(o.name)===norm(a[2])&&o.unit===a[1]).sort((a,b)=>a.price/a.qty-b.price/b.qty)[0];
-const dealCount=r=>r.ingredients.filter(a=>matchOffer(a)).length;
-function dealInfo(r){return r.ingredients.map(a=>{let o=matchOffer(a);return o?{name:a[2],cost:a[0]/r.n/o.qty*o.price,pack:o.price,qty:o.qty,unit:o.unit}:null}).filter(Boolean)}
-function offersView(){ $('view').innerHTML=`<h2>Lidl · weekaanbiedingen</h2><div class="notice">Geen live Lidl-feed beschikbaar. Voeg echte folderprijzen toe; verlopen acties tellen automatisch niet meer mee. <a href="https://www.lidl.nl/" target="_blank" rel="noopener">Open actuele Lidl-folder ↗</a></div><div class=card><h3>Aanbieding toevoegen</h3><form onsubmit="event.preventDefault();addOffer()"><label>Ingrediënt <input id=oname required type=text list=products placeholder="kipdijfilet"><datalist id=products>${[...new Set(db.recipes.flatMap(r=>r.ingredients.map(a=>a[2])))].map(n=>`<option value="${esc(n)}">`).join('')}</datalist></label><div class=row><label>Verpakking <input id=oqty type=number min=.01 step=any required></label><label>Eenheid <select id=ounit><option>g</option><option>ml</option><option>st</option></select></label><label>Actieprijs € <input id=oprice type=number min=.01 step=.01 required></label></div><label>Vanaf <input id=ostart type=date required value="${today()}"></label><label>Tot en met <input id=oend type=date required value="${today()}"></label><button class=primary>Actie opslaan</button></form></div><h3>Mijn aanbiedingen</h3>${db.offers.map((o,i)=>`<div class=card><b>${esc(o.name)}</b> · €${o.price.toFixed(2)} / ${o.qty} ${esc(o.unit)}<p class=muted>${esc(o.start)} t/m ${esc(o.end)} · ${activeOffers().includes(o)?'Actief':'Niet actief'}</p><button onclick="db.offers.splice(${i},1);save();render()">Verwijder</button></div>`).join('')||'<p>Nog geen aanbiedingen.</p>'}<h3>Gebruikelijk supermarktassortiment</h3><p class=muted>Indicatieve basisproducten, geen bevestigde Lidl-voorraad: kip, gehakt, tofu, peulvruchten, rijst, pasta, aardappelen, couscous, groenten, room en passata. Specialistische ingrediënten in eigen recepten kunnen elders nodig zijn.</p>`;}
-function addOffer(){let o={name:$('oname').value.trim(),qty:+$('oqty').value,unit:$('ounit').value,price:+$('oprice').value,start:$('ostart').value,end:$('oend').value};if(!o.name||o.qty<=0||o.price<=0||o.end<o.start){alert('Controleer hoeveelheid, prijs en datums.');return}db.offers.push(o);save();render()}
-
-const proteins=[['kipdijfilet',180,1.65],['rundergehakt',150,1.8],['kikkererwten',200,.75],['tofu',180,1.15],['linzen',200,.8],['kipfilet',180,1.8]];const carbs=[['rijst',100,.25],['pasta',120,.3],['aardappel',300,.45],['couscous',100,.35]];const vegs=[['paprika',150,'courgette',150,.95],['wortel',150,'champignons',150,.85],['spinazie',150,'tomaat',150,.95],['broccoli',150,'wortel',150,.85]];const sauces=[['Romige', 'kookroom',80,.5,'Voeg room en een scheut water toe en laat zachtjes indikken.'],['Pittige','tomatenpassata',150,.4,'Voeg passata, chilivlokken en paprikapoeder toe en laat pruttelen.'],['Curry','kokosmelk',100,.6,'Voeg currypoeder en kokosmelk toe en laat zachtjes koken.'],['Citroen-knoflook','citroen',1,.5,'Breng op smaak met citroensap, knoflook en een scheut olie.']];
-function generate(){let added=0;for(let i=0;i<120&&added<6;i++){let p=proteins[Math.random()*proteins.length|0],c=carbs[Math.random()*carbs.length|0],v=vegs[Math.random()*vegs.length|0],s=sauces[Math.random()*sauces.length|0];if(i<80&&activeOffers().length&&![[p[1],'g',p[0]],[c[1],'g',c[0]],[v[1],'g',v[0]],[v[3],'g',v[2]],[s[2],s[1]==='citroen'?'st':'ml',s[1]]].some(matchOffer))continue;let price=Math.round((p[2]+c[2]+v[4]+s[3]+.25)*100)/100;let id='g'+[p[0],c[0],v[0],s[0]].join('-');if(price>db.settings.budget||db.settings.time<25||db.recipes.some(r=>r.id===id)||db.hidden.includes(id))continue;db.recipes.unshift(R(id,`${s[0]} ${c[0]} met ${p[0]} en ${v[0]}`,'🍛',1,price,25,[[p[1],'g',p[0]],[c[1],'g',c[0]],[v[1],'g',v[0]],[v[3],'g',v[2]],[s[2],s[1]==='citroen'?'st':'ml',s[1]]],[`Bereid ${c[0]} volgens verpakking. Snijd de groenten.`,`Bak ${p[0]} in olie (vlees volledig gaar; peulvruchten uit blik uitlekken en verwarmen). Voeg groenten toe en bak tot beetgaar.`,s[4],'Meng of serveer met de koolhydraten. Breng op smaak met zout en peper.']));added++}save();return added}
-function show(t){tab=t;render()}function render(){ $('nav').innerHTML=['Mijn recepten','Ontdekken','Favorieten','Boodschappen','Lidl','Instellingen'].map(t=>`<button class="${tab===t?'active':''}" aria-pressed="${tab===t}" onclick="show('${t}')">${t}</button>`).join('');let v=$('view');if(tab==='Lidl'){offersView();return}if(tab==='Instellingen'){v.innerHTML=`<h2>Jouw voorkeuren</h2><div class=card><label>Budget per persoon € <input id=budget type=number min=1 max=20 step=.5 value=${db.settings.budget}></label><label>Personen <input id=people type=number min=1 max=20 value=${db.settings.people}></label><label>Maximale minuten <input id=time type=number min=10 max=180 value=${db.settings.time}></label><button class=primary onclick="settings()">Opslaan</button></div>
-<section class=card><h3>Back-up</h3><p>Bewaar je recepten, voorkeuren, favorieten, boodschappen en aanbiedingen in één bestand.</p>
-<button onclick="backup()">Back-up exporteren</button>
-<label>Back-up importeren <input id=restorefile type=file accept=".json,application/json" onchange="restore()"></label>
-<p id=backup-status role=status></p></section>
-<details class="card install-help"><summary>Recepten installeren op iPhone</summary>
-<p>Open Recepten in Safari. Tik op Deel, kies ‘Zet op beginscherm’ en tik op ‘Voeg toe’.</p>
-<p>Open de app na installatie één keer met internet. Daarna kun je je recepten en boodschappenlijst ook offline gebruiken. Als je gegevens nog in Safari staan, exporteer daar dan een back-up en importeer die in de app op je beginscherm.</p></details>`;return}if(tab==='Boodschappen'){v.innerHTML='<h2>Boodschappenlijst</h2><div class=card>'+ (db.list.length?db.list.map((x,i)=>`<label><input type=checkbox ${x.done?'checked':''} onchange="db.list[${i}].done=this.checked;save()"> ${esc(x.text)}</label>`).join(''):'Nog geen boodschappen.')+'<button onclick="db.list=[];save();render()">Lijst wissen</button></div>';return}let rs=db.recipes.filter(r=>!db.hidden.includes(r.id)&&(tab==='Mijn recepten'?r.own:tab==='Favorieten'?db.favs.includes(r.id):!r.own&&r.price<=db.settings.budget&&r.time<=db.settings.time)).sort((a,b)=>dealCount(b)-dealCount(a));v.innerHTML=`<div class="row spread"><h2>${tab}</h2>${tab==='Ontdekken'?'<button class=primary onclick="let n=generate();render();if(!n)alert(\'Geen nieuwe combinaties binnen je instellingen.\')">↻ Nieuwe ideeën</button>':tab==='Mijn recepten'?'<button class=primary onclick="add()">+ Eigen recept</button>':''}</div>${tab==='Ontdekken'?'<p class=muted>Nieuwe combinaties op basis van jouw budget en smaak.</p>':''}<div class=grid>${rs.map(r=>`<article class=card><div class=hero>${esc(r.emoji)}</div><h3>${esc(r.title)}</h3>${dealCount(r)?`<p style="color:#286447;font-weight:600">${dealCount(r)} ingrediënt(en) in de aanbieding</p>`:''}<p class=muted>± €${r.price.toFixed(2)} p.p. · ${r.time} min</p><div class=row><button class=primary onclick="openRecipe(${esc(JSON.stringify(r.id))})">Bekijk recept</button><button onclick="fav(${esc(JSON.stringify(r.id))})" aria-label="Favoriet">${db.favs.includes(r.id)?'♥':'♡'}</button>${!r.own?`<button onclick="hideRecipe(${esc(JSON.stringify(r.id))})">Niet voor mij</button>`:''}</div></article>`).join('')||'<p>Nog geen recepten in deze lijst.</p>'}</div>`}
-function settings(){db.settings={budget:Math.max(1,+$('budget').value||4.5),people:Math.max(1,+$('people').value||1),time:Math.max(10,+$('time').value||45)};save();render()}function fav(id){db.favs=db.favs.includes(id)?db.favs.filter(x=>x!==id):[...db.favs,id];save();render()}function hideRecipe(id){db.hidden.push(id);save();render()}
-let current,portion;function amount(a){return Math.round(a*portion/current.n*100)/100}function openRecipe(id){current=db.recipes.find(r=>r.id===id);portion=db.settings.people;details();$('modal').showModal()}function details(){let r=current;$('modal').innerHTML=`<div class="row spread"><span style="font-size:36px">${esc(r.emoji)}</span><button onclick="$('modal').close()">Sluiten ×</button></div><h2>${esc(r.title)}</h2><p>± €${(r.price*portion).toFixed(2)} totaal · ${r.time} min</p><div class=row><button onclick="portion=Math.max(1,portion-1);details()">−</button><b>${portion} personen</b><button onclick="portion++;details()">+</button></div><h3>Ingrediënten</h3>${dealInfo(r).map(d=>`<p class=notice>Lidl-actie: ${esc(d.name)} · €${(d.cost*portion).toFixed(2)} verbruikskosten; verpakking €${d.pack.toFixed(2)} / ${d.qty} ${esc(d.unit)}</p>`).join('')}${r.ingredients.map(a=>`<label><input type=checkbox> ${amount(a[0])} ${esc(a[1])} ${esc(a[2])}</label>`).join('')}<button class=primary onclick="shopping()">+ Naar boodschappenlijst</button><h3>Bereiding</h3><ol>${r.steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol>${!r.own?'<button onclick="current.own=true;save();render();this.textContent=\'Opgeslagen\'">Bewaar in mijn recepten</button>':''}`}
-function shopping(){current.ingredients.forEach(a=>db.list.push({text:`${amount(a[0])} ${a[1]} ${a[2]}`,done:false}));save();$('modal').close();show('Boodschappen')}
-function add(){$('modal').innerHTML=`<h2>Eigen recept toevoegen</h2><form onsubmit="event.preventDefault();addSave()"><label>Naam<input id=nm type=text required></label><label>Personen <input id=np type=number min=1 value=1 required></label><label>Prijs p.p. € <input id=pr type=number step=.1 min=0 value=3 required></label><label>Minuten <input id=tm type=number min=1 value=30 required></label><label>Ingrediënten (per regel: hoeveelheid; eenheid; naam)<textarea id=ing rows=5 required placeholder="200; g; pasta"></textarea></label><label>Bereiding (één stap per regel)<textarea id=st rows=5 required></textarea></label><button class=primary type=submit>Bewaren</button> <button type=button onclick="$('modal').close()">Annuleren</button></form>`;$('modal').showModal()}
-function addSave(){let ing=$('ing').value.trim().split('\n').map(l=>l.split(';').map(s=>s.trim()));if(ing.some(a=>a.length!==3||!Number.isFinite(+a[0])||+a[0]<=0)){alert('Gebruik per regel: hoeveelheid; eenheid; naam');return}db.recipes.push(R('own'+Date.now(),$('nm').value,'🍽️',+$('np').value,+$('pr').value,+$('tm').value,ing.map(a=>[+a[0],a[1],a[2]]),$('st').value.trim().split('\n'),true));save();$('modal').close();render()}
-let week=Math.floor((Date.now()+3*86400000)/604800000);if(db.week!==week){generate();db.week=week;save()}render();
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(console.error);
+const $ = id => document.getElementById(id);
+const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+const money = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' });
+const preferences = {
+  budget: 4.5, people: 1, time: 45, filling: true, protein: true, vegetables: true,
+  surprise: true, ingredients: ['kip', 'gehakt', 'pasta', 'rijst', 'aardappel']
+};
+const labels = ['kip', 'gehakt', 'pasta', 'rijst', 'aardappel', 'vis', 'peulvruchten', 'tofu'];
+const tabs = ['Nieuw', 'Mijn recepten', 'Favorieten', 'Boodschappen', 'Instellingen'];
+const storageKey = 'rickKitchenV1';
+function load() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    if (saved && Array.isArray(saved.recipes)) return saved;
+  } catch (error) {
+    console.error(error);
+  }
+  return { recipes: [...base], favs: [], hidden: [], list: [], settings: { budget: 4.5, people: 1, time: 45 }, week: -1 };
 }
+let db = load();
+let tab = 'Mijn recepten';
+let feed;
+let loading = false;
+let currentId;
+let portions;
+const settings = () => ({ ...preferences, ...db.settings });
+const storeData = data => localStorage.setItem(storageKey, JSON.stringify(data));
+function update(next) {
+  try {
+    storeData(next);
+    db = next;
+    return true;
+  } catch {
+    window.alert('Opslaan is mislukt. Je eerdere gegevens zijn behouden.');
+    return false;
+  }
+}
+function setRecipes(recipes) {
+  return update({ ...db, recipes });
+}
+function safeWikiURL(url, host) {
+  try {
+    const target = new URL(url);
+    return target.protocol === 'https:' && target.hostname === host ? target.href : '';
+  } catch {
+    return '';
+  }
+}
+function localPhoto(recipe) {
+  return /^weekfoto\/[0-9]+-[a-f0-9]{10}\.jpg$/.test(recipe.photo?.path) ? recipe.photo.path : '';
+}
+function credits(recipe) {
+  if (!recipe.source) return '';
+  const source = safeWikiURL(recipe.source.url, 'en.wikibooks.org');
+  const photo = safeWikiURL(recipe.photo?.url, 'commons.wikimedia.org');
+  const license = safeWikiURL(recipe.photo?.licenseURL, 'creativecommons.org');
+  const sourceLink = source ? `<a href="${esc(source)}" target="_blank" rel="noopener noreferrer">Wikibooks · origineel (Engels)</a> <span>Tekst: Wikibooks-bijdragers · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a></span>` : '';
+  const photoLink = photo && !recipe.personalPhoto ? `<a href="${esc(photo)}" target="_blank" rel="noopener noreferrer">${esc(recipe.photo.author || 'Wikimedia Commons')}</a> · ${license ? `<a href="${esc(license)}" target="_blank" rel="noopener noreferrer">${esc(recipe.photo.license)}</a>` : esc(recipe.photo.license)}` : '';
+  return `<div class="credits">${sourceLink}${photoLink ? `<span>Foto: ${photoLink}</span>` : ''}</div>`;
+}
+function cost(recipe) {
+  return recipe.price === null ? 'Kosten onbekend' : `ca. ${money.format(recipe.price)} p.p.`;
+}
+function duration(recipe) {
+  return recipe.time === null ? 'Tijd onbekend' : `${recipe.time} min`;
+}
+function recipeById(id) {
+  return db.recipes.find(recipe => recipe.id === id) || feed?.recipes.find(recipe => recipe.id === id);
+}
+function stored(id) {
+  return db.recipes.some(recipe => recipe.id === id && recipe.own);
+}
+function action(text, name, id = '', extra = '') {
+  return `<button type="button" data-action="${name}" data-id="${esc(id)}" ${extra}>${text}</button>`;
+}
+
+async function refreshFeed() {
+  if (loading) return;
+  loading = true;
+  if (tab === 'Nieuw') render();
+  try {
+    const response = await fetch('./weekaanbod.json', { cache: 'no-store', credentials: 'omit' });
+    if (!response.ok) return;
+    const next = await response.json();
+    if (typeof next.week === 'string' && Array.isArray(next.recipes)) {
+      feed = { ...next, recipes: next.recipes.filter(recipe => isRecipe(recipe) &&
+        safeWikiURL(recipe.source?.url, 'en.wikibooks.org') && localPhoto(recipe)) };
+    }
+  } catch (error) {
+    console.debug('Weekaanbod tijdelijk onbereikbaar', error);
+  } finally {
+    loading = false;
+    if (tab === 'Nieuw') render();
+  }
+}
+
+function recipeTags(recipe) {
+  if (Array.isArray(recipe.tags)) return recipe.tags;
+  const text = `${recipe.title} ${recipe.ingredients.map(item => item[2]).join(' ')}`.toLowerCase();
+  return labels.filter(label => text.includes(label));
+}
+function recommendations() {
+  const saved = settings();
+  const affinity = new Map();
+  for (const recipe of db.recipes) {
+    const weight = recipe.rating ? recipe.rating - 3 : (recipe.own ? 1 : 0);
+    for (const tag of recipeTags(recipe)) affinity.set(tag, (affinity.get(tag) || 0) + weight);
+  }
+  const scores = (feed?.recipes || []).filter(recipe =>
+    !stored(recipe.id) && !db.hidden.includes(recipe.id)).map(recipe => {
+    const tags = recipeTags(recipe);
+    const matches = saved.ingredients.filter(tag => tags.includes(tag)).length;
+    const history = tags.reduce((score, tag) => score + Math.max(-2, Math.min(2, affinity.get(tag) || 0)), 0);
+    const score = matches * 2 + history + (recipe.price !== null && recipe.price <= saved.budget ? 4 : 0) +
+      (recipe.time !== null && recipe.time <= saved.time ? 3 : 0) +
+      (saved.protein && tags.includes('eiwitbron') ? 3 : 0) +
+      (saved.vegetables && tags.includes('groenten') ? 3 : 0) +
+      (saved.filling && tags.includes('vullend') ? 2 : 0) +
+      (saved.surprise && matches === 0 ? 2 : 0);
+    return { recipe, score };
+  });
+  const result = [];
+  const used = new Map();
+  while (scores.length) {
+    const adjusted = item => item.score - (used.get(item.recipe.category) || 0) * 2;
+    scores.sort((a, b) => adjusted(b) - adjusted(a));
+    const { recipe } = scores.shift();
+    result.push(recipe);
+    used.set(recipe.category, (used.get(recipe.category) || 0) + 1);
+  }
+  return result;
+}
+
+function photoMarkup(recipe) {
+  const personal = /^data:image\/jpeg;base64,[a-z0-9+/=]+$/i.test(recipe.personalPhoto || '') ? recipe.personalPhoto : '';
+  const publicPhoto = localPhoto(recipe);
+  const photo = personal || (publicPhoto ? `./${publicPhoto}` : '');
+  return `<div class="food-photo${photo ? '' : ' photo-missing'}">${photo
+    ? `<img src="${esc(photo)}" alt="${esc(recipe.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
+    : '<span>Geen foto beschikbaar</span>'}</div>`;
+}
+function card(recipe) {
+  const favorite = db.favs.includes(recipe.id);
+  return `<article class="card recipe">
+    ${photoMarkup(recipe)}
+    <div class="recipe-copy">
+      ${recipe.category ? `<p class="category">${esc(recipe.category)}</p>` : ''}
+      <h3>${esc(recipe.title)}</h3>
+      <p class="meta">${cost(recipe)} <span aria-hidden="true">·</span> ${duration(recipe)}${recipe.rating ? ` · ★ ${recipe.rating}/5` : ''}</p>
+      ${credits(recipe)}
+      <div class="actions">
+        ${action('Bekijk recept', 'open', recipe.id, tab === 'Nieuw' ? '' : 'class="primary"')}
+        ${tab === 'Nieuw' ? action('Bewaar recept', 'save-recipe', recipe.id, 'class="primary"')
+          : action(favorite ? '♥' : '♡', 'favorite', recipe.id, `aria-label="Favoriet" aria-pressed="${favorite}"`)}
+      </div>
+    </div>
+  </article>`;
+}
+
+function preferencesView() {
+  const p = settings();
+  return `<h2>Jouw voorkeuren</h2>
+  <form id="preferences" class="card panel">
+    <div class="fields">
+      <label>Budget per persoon (€)<input name="budget" type="number" step=".1" min="1" max="99" required value="${p.budget}"></label>
+      <label>Personen<input id="people" name="people" type="number" min="1" max="30" required value="${p.people}"></label>
+      <label>Maximale minuten<input name="time" type="number" min="10" max="360" required value="${p.time}"></label>
+    </div>
+    <fieldset><legend>Wat vind je belangrijk?</legend>
+      ${[['filling', 'Grote, vullende porties'], ['protein', 'Eiwitrijke ingrediënten'], ['vegetables', 'Veel groenten'], ['surprise', 'Verrassende gerechten']].map(([key, text]) =>
+        `<label class="check"><input name="${key}" type="checkbox" ${p[key] === true ? 'checked' : ''}> ${text}</label>`).join('')}
+    </fieldset>
+    <fieldset><legend>Favoriete ingrediënten</legend><div class="chips">
+      ${labels.map(label => `<label><input name="ingredient" type="checkbox" value="${label}" ${p.ingredients.includes(label) ? 'checked' : ''}> ${label}</label>`).join('')}
+    </div></fieldset>
+    <button class="primary">Opslaan</button>
+    <p class="muted">Je voorkeuren en beoordelingen bepalen de volgorde op dit apparaat. Ze worden nergens heen gestuurd.</p>
+  </form>
+  <section class="card panel"><h3>Back-up</h3>
+    ${action('Back-up exporteren', 'export')}
+    <label>Back-up importeren<input id="restorefile" type="file" accept=".json,application/json"></label>
+    <p id="backup-status" role="status"></p>
+  </section>
+  <details class="card panel"><summary>Recepten installeren op iPhone</summary>
+    <p>Open Recepten in Safari en kies Deel → Zet op beginscherm → Voeg toe. Open de geïnstalleerde app één keer met internet voor offline gebruik.</p>
+  </details>`;
+}
+
+function render() {
+  $('nav').innerHTML = tabs.map(name => action(name, 'tab', name, `aria-pressed="${name === tab}"`)).join('');
+  if (tab === 'Instellingen') {
+    $('view').innerHTML = preferencesView();
+    return;
+  }
+  if (tab === 'Boodschappen') {
+    $('view').innerHTML = `<h2>Boodschappenlijst</h2><div class="card panel">${db.list.length
+      ? db.list.map((item, index) => `<label class="check"><input type="checkbox" data-shop="${index}" ${item.done ? 'checked' : ''}> ${esc(item.text)}</label>`).join('')
+      : '<p>Nog geen boodschappen.</p>'}
+      ${db.list.length ? action('Lijst wissen', 'clear-list') : ''}</div>`;
+    return;
+  }
+  const recipes = tab === 'Nieuw' ? recommendations()
+    : db.recipes.filter(recipe => tab === 'Favorieten' ? db.favs.includes(recipe.id) : recipe.own);
+  $('view').innerHTML = `<div class="section-head"><div>
+    <h2>${tab}</h2>
+    ${tab === 'Nieuw' ? `<p class="muted">${feed ? `Week van ${esc(new Date(feed.week + 'T12:00:00').toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' }))}` : 'Het weekaanbod wordt op maandag vernieuwd.'}</p>` : ''}
+    </div>${tab === 'Mijn recepten' ? action('+ Eigen recept', 'edit', '', 'class="primary"') : ''}</div>
+    ${recipes.length ? `<div class="grid">${recipes.map(card).join('')}</div>` :
+    `<p class="card panel" role="status">${tab === 'Nieuw'
+      ? (loading ? 'Weekaanbod ophalen…' : feed?.recipes.length ? 'Je hebt alle recepten uit dit aanbod al bewaard of verborgen.' : 'Er is nog geen weekaanbod beschikbaar. Probeer het later met internet.')
+      : 'Hier staan straks je recepten.'}</p>`}`;
+}
+
+function ingredientText(ingredient, recipe) {
+  const [quantity, unit, name] = ingredient;
+  if (quantity === null) return name;
+  const adjusted = recipe.n ? quantity * portions / recipe.n : quantity;
+  return [Number(adjusted.toFixed(2)).toLocaleString('nl-NL'), unit, name].filter(Boolean).join(' ');
+}
+function details() {
+  const recipe = recipeById(currentId);
+  if (!recipe) return;
+  $('modal').innerHTML = `<div class="section-head"><h2>${esc(recipe.title)}</h2>${action('Sluiten', 'close')}</div>
+    <p class="meta">${cost(recipe)} · ${duration(recipe)}${recipe.n && recipe.price !== null ? ` · ca. ${money.format(recipe.price * portions)} totaal` : ''}</p>
+    ${credits(recipe)}
+    ${recipe.source ? '<p class="muted">Bronrecept in het Engels. De tekstindeling is aangepast. Aantallen en tijden staan erbij wanneer de bron ze vermeldt. Een bedrag is een modelraming, geen winkelprijs.</p>' : ''}
+    <div class="actions">${recipe.n ? `${action('−', 'portion-down', '', 'aria-label="Minder porties"')}<strong>${portions} personen</strong>${action('+', 'portion-up', '', 'aria-label="Meer porties"')}` : '<span>Geen porties vermeld bij de bron</span>'}</div>
+    <h3>Ingrediënten</h3>
+    ${recipe.ingredients.map(ingredient => `<label class="check"><input type="checkbox"> ${esc(ingredientText(ingredient, recipe))}</label>`).join('')}
+    ${action('Naar boodschappenlijst', 'shopping', recipe.id, 'class="primary"')}
+    <h3>Bereiding</h3><ol>${recipe.steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol>
+    ${stored(recipe.id) ? `<label>Beoordeling
+      <select id="rating" data-id="${esc(recipe.id)}">
+        ${[0, 1, 2, 3, 4, 5].map(i => `<option value="${i}" ${(recipe.rating || 0) === i ? 'selected' : ''}>${i ? `${i} / 5` : 'Geen beoordeling'}</option>`).join('')}
+      </select></label>
+      <div class="actions">${action('Bewerken', 'edit', recipe.id)} ${action('Verwijderen', 'delete', recipe.id)}</div>`
+      : `${action('Bewaar in Mijn recepten', 'save-recipe', recipe.id, 'class="primary"')} ${action('Niet voor mij', 'hide', recipe.id)}`}`;
+}
+function recipeForm(id) {
+  const recipe = id ? recipeById(id) : null;
+  const ingredients = recipe?.ingredients.map(row => row[0] === null ? row[2] : row.join('; ')).join('\n') || '';
+  $('modal').innerHTML = `<div class="section-head"><h2>${recipe ? 'Recept bewerken' : 'Eigen recept toevoegen'}</h2>${action('Annuleren', 'close')}</div>
+    <form id="recipe-form" data-id="${esc(id)}">
+      <label>Naam<input name="title" type="text" required maxlength="160" value="${esc(recipe?.title)}"></label>
+      <div class="fields">
+        <label>Personen<input name="people" type="number" min="1" max="100" value="${recipe ? (recipe.n ?? '') : 1}"></label>
+        <label>Prijs p.p. (€)<input name="price" type="number" min="0" step=".01" value="${recipe?.price ?? ''}"></label>
+        <label>Minuten<input name="time" type="number" min="1" max="1440" value="${recipe?.time ?? ''}"></label>
+      </div>
+      <label>Ingrediënten <small>Per regel: hoeveelheid; eenheid; naam. Een vrije tekstregel kan ook.</small>
+        <textarea name="ingredients" rows="5" required placeholder="200; g; pasta">${esc(ingredients)}</textarea></label>
+      <label>Bereiding <small>Eén stap per regel.</small><textarea name="steps" rows="5" required>${esc(recipe?.steps.join('\n'))}</textarea></label>
+      <label>Eigen foto (optioneel)<input name="photo" type="file" accept="image/*"><small>De foto blijft op dit apparaat en gaat mee in je back-up.</small></label>
+      ${recipe?.personalPhoto ? '<label class="check"><input name="removePhoto" type="checkbox"> Verwijder eigen foto</label>' : ''}
+      <button class="primary">Bewaren</button><p role="status" id="recipe-status"></p>
+    </form>`;
+  if (!$('modal').open) $('modal').showModal();
+}
+async function resizePhoto(file) {
+  if (file.size > 25_000_000) throw new Error('Afbeelding is te groot');
+  const bitmap = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 960 / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const photo = canvas.toDataURL('image/jpeg', 0.76);
+    if (photo.length > 250_000) throw new Error('Afbeelding is te groot');
+    return photo;
+  } finally {
+    bitmap.close();
+  }
+}
+
+async function saveForm(form) {
+  const lines = value => value.split('\n').map(line => line.trim()).filter(Boolean);
+  const fields = new FormData(form);
+  const ingredients = lines(fields.get('ingredients')).map(line => {
+    const parts = line.split(';').map(part => part.trim());
+    if (parts.length === 1) return [null, '', line];
+    return [Number(parts[0].replace(',', '.')), parts[1] || '', parts[2] || ''];
+  });
+  const previous = recipeById(form.dataset.id);
+  const numeric = key => fields.get(key) === '' ? null : Number(fields.get(key));
+  const next = {
+    ...previous, id: previous?.id || `own${crypto.randomUUID()}`, own: true, emoji: previous?.emoji || '🍽️',
+    title: fields.get('title').trim(), n: numeric('people'), price: numeric('price'), time: numeric('time'),
+    ingredients, steps: lines(fields.get('steps'))
+  };
+  if (!isRecipe(next) || !next.title || !ingredients.length || !next.steps.length) {
+    $('recipe-status').textContent = 'Controleer de naam, ingrediënten en bereiding. Gebruik positieve hoeveelheden.';
+    return;
+  }
+  const file = fields.get('photo');
+  if (fields.has('removePhoto')) delete next.personalPhoto;
+  if (file?.size) {
+    const submit = form.querySelector('button[type="submit"], button:not([type])');
+    submit.disabled = true;
+    try {
+      next.personalPhoto = await resizePhoto(file);
+    } catch {
+      $('recipe-status').textContent = 'Deze afbeelding kon niet worden verwerkt. Kies een kleinere JPEG- of PNG-foto.';
+      return;
+    } finally {
+      submit.disabled = false;
+    }
+  }
+  if (setRecipes(previous ? db.recipes.map(recipe => recipe.id === next.id ? next : recipe) : [...db.recipes, next])) {
+    $('modal').close();
+    render();
+  }
+}
+
+async function saveRecipe(id, button) {
+  const recipe = recipeById(id);
+  if (!recipe || stored(id)) return;
+  button.disabled = true;
+  try {
+    if (localPhoto(recipe) && 'caches' in window) {
+      const cache = await caches.open('recepten-bewaarde-fotos-v1');
+      const path = new URL(`./${localPhoto(recipe)}`, location.href).href;
+      if (!await cache.match(path)) {
+        const response = await fetch(path, { credentials: 'omit' });
+        if (response.ok) await cache.put(path, response);
+      }
+    }
+  } catch (error) {
+    console.debug('Foto niet offline bewaard', error);
+  }
+  const next = { ...recipe, own: true };
+  const existing = db.recipes.some(item => item.id === id);
+  if (!stored(id)) setRecipes(existing ? db.recipes.map(item => item.id === id ? next : item) : [...db.recipes, next]);
+  if ($('modal').open && currentId === id) details();
+  render();
+}
+
+document.addEventListener('click', event => {
+  const button = event.target.closest('button[data-action]');
+  if (!button) return;
+  const { action: task, id } = button.dataset;
+  switch (task) {
+    case 'tab':
+      tab = id;
+      if (id === 'Nieuw') refreshFeed();
+      break;
+    case 'open':
+      currentId = id;
+      portions = settings().people;
+      details();
+      $('modal').showModal();
+      return;
+    case 'close': $('modal').close(); return;
+    case 'edit': recipeForm(id); return;
+    case 'save-recipe': void saveRecipe(id, button); return;
+    case 'favorite':
+      update({ ...db, favs: db.favs.includes(id) ? db.favs.filter(item => item !== id) : [...db.favs, id] });
+      break;
+    case 'portion-down': portions = Math.max(1, portions - 1); details(); return;
+    case 'portion-up': portions = Math.min(100, portions + 1); details(); return;
+    case 'shopping':
+      if (update({ ...db, list: [...db.list, ...recipeById(id).ingredients.map(ingredient =>
+        ({ text: ingredientText(ingredient, recipeById(id)), done: false }))] })) {
+        $('modal').close();
+        tab = 'Boodschappen';
+      }
+      break;
+    case 'delete':
+      if (window.confirm('Dit recept verwijderen uit Mijn recepten?') &&
+          update({ ...db, recipes: db.recipes.filter(recipe => recipe.id !== id), favs: db.favs.filter(item => item !== id) })) {
+        $('modal').close();
+      }
+      break;
+    case 'hide':
+      if (update({ ...db, hidden: [...new Set([...db.hidden, id])] })) $('modal').close();
+      break;
+    case 'clear-list': update({ ...db, list: [] }); break;
+    case 'export': backup(); return;
+    default: return;
+  }
+  render();
+});
+
+document.addEventListener('error', event => {
+  const container = event.target.closest?.('.food-photo');
+  if (!container) return;
+  container.textContent = 'Foto tijdelijk niet beschikbaar';
+  container.classList.add('photo-missing');
+}, true);
+
+document.addEventListener('change', event => {
+  const field = event.target;
+  if (field.id === 'restorefile') void restore();
+  if (field.id === 'rating') {
+    setRecipes(db.recipes.map(recipe => recipe.id === field.dataset.id ? { ...recipe, rating: Number(field.value) } : recipe));
+    render();
+  }
+  if (field.dataset.shop !== undefined) {
+    update({ ...db, list: db.list.map((item, index) => index === Number(field.dataset.shop) ? { ...item, done: field.checked } : item) });
+  }
+});
+document.addEventListener('submit', event => {
+  event.preventDefault();
+  if (event.target.id === 'recipe-form') void saveForm(event.target);
+  if (event.target.id === 'preferences') {
+    const data = new FormData(event.target);
+    update({ ...db, settings: { ...db.settings, budget: Number(data.get('budget')), people: Number(data.get('people')),
+      time: Number(data.get('time')), ingredients: data.getAll('ingredient'),
+      filling: data.has('filling'), protein: data.has('protein'), vegetables: data.has('vegetables'), surprise: data.has('surprise') } });
+    render();
+  }
+});
+
+render();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.error);
