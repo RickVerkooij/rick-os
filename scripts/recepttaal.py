@@ -18,6 +18,7 @@ MEASURES = {
     "pint": (473.176, "ml"), "quart": (946.353, "ml"), "gallon": (3785.41, "ml"),
     "inch": (2.54, "cm"), "inches": (2.54, "cm"),
 }
+FRACTIONS = dict(zip("½⅓⅔¼¾⅛⅜⅝⅞", ["1/2", "1/3", "2/3", "1/4", "3/4", "1/8", "3/8", "5/8", "7/8"]))
 UNITS = r"(?:fluid ounces?|fl\.?\s*oz\.?|kilograms?|kg|grams?|g|millilit(?:ers?|res?)|ml|lit(?:ers?|res?)|l|cups?|tablespoons?|tbsp\.?|teaspoons?|tsp\.?|pounds?|lbs?\.?|ounces?|oz\.?|pints?|quarts?|gallons?)"
 
 
@@ -32,7 +33,13 @@ def number(value):
     return f"{value:g}"
 
 
+def expand_fractions(text):
+    text = re.sub(r"(\d)([½⅓⅔¼¾⅛⅜⅝⅞])", r"\1 \2", text)
+    return "".join(FRACTIONS.get(char, char) for char in text)
+
+
 def original_measures(text):
+    text = expand_fractions(text)
     text = re.sub(r"\b(\d{2,4})\s*(?:°\s*F|degrees?\s+F(?:ahrenheit)?\b|F\b)",
                   lambda match: f"{round((int(match[1]) - 32) * 5 / 9)} °C", text, flags=re.I)
     value = r"(?:\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?)"

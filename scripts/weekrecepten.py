@@ -17,7 +17,7 @@ from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
-from recepttaal import UNITS, localize, model_translate
+from recepttaal import UNITS, expand_fractions, localize, model_translate
 
 BOOK = "https://en.wikibooks.org"
 COMMONS = "https://commons.wikimedia.org"
@@ -120,13 +120,8 @@ def plain(value):
     return clean(re.sub(r"<[^>]*>", " ", value or ""))
 
 
-FRACTIONS = dict(zip("½⅓⅔¼¾⅛⅜⅝⅞", ["1/2", "1/3", "2/3", "1/4", "3/4", "1/8", "3/8", "5/8", "7/8"]))
-
-
-
 def ingredient(line):
-    normalized = re.sub(r"(\d)([½⅓⅔¼¾⅛⅜⅝⅞])", r"\1 \2", line)
-    normalized = "".join(FRACTIONS.get(char, char) for char in normalized)
+    normalized = expand_fractions(line)
     match = re.match(rf"^(\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?)\s*({UNITS})?\s+(.+)$", normalized, flags=re.I)
     if not match or re.match(r"^[-–]|^to \d", match[3]):
         return [None, "", line]
@@ -378,7 +373,9 @@ def main():
     args = parser.parse_args()
     feed = localize(generate(args.output, args.force), model_translate)
     (args.output / "weekaanbod.json").write_text(json.dumps(feed, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"{len(feed['recipes'])} recepten voor de week van {feed['week']}")
+    print(f"{len(feed['recipes'])} Nederlandse recepten voor de week van {feed['week']}")
+    for recipe in feed["recipes"][:3]:
+        print(f"Voorbeeld: {recipe['title']} · {recipe['ingredients'][0]}")
 
 
 if __name__ == "__main__":
