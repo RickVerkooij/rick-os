@@ -1,40 +1,32 @@
 import { test } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
-import fs from 'node:fs/promises';
 
-test('Openbare documentatie verkennen', async () => {
+test('Lees het openbare rekenformulier en de Honda-catalogus', async ({ browser }) => {
   test.skip(process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch');
   test.setTimeout(60_000);
   const links = [
-    'https://www.hondamotopub.com/HMEE/', 'https://www.hondamotopub.com/om/HMEE/CB500FA/2020',
+    'https://www.hondamotopub.com/HMEE/',
     'https://www.hondamotopub.com/om/HMEE/CB500F',
-    'https://www.honda.co.uk/motorcycles/owners/owners-manual.html',
-    'https://www.honda.co.uk/motorcycles/range/street/cb500f/specifications.html',
     'https://www.belastingdienst.nl/wps/wcm/connect/nl/auto-en-vervoer/content/hulpmiddel-motorrijtuigenbelasting-berekenen',
-    ...['2020_31MKPA10','2020_31MKPA20','2020_31MKPB00','2020_31MKPB10','2020_31MKPB20','2020_31MKPC10','2019_31MKPA10','2020_31MKPA00']
-      .map(code => `https://cdn.powersports.honda.com/documentum/MWOM/ml.remawmom.${code}_CB500F.pdf`)
+    'https://www.bike-parts-honda.com/honda-motorcycle/500-MOTO/CB/2020/CB500FAK/'
   ];
-  await Promise.all(links.map(async (url, index) => {
+  await Promise.all(links.map(async url => {
+    const page = await browser.newPage();
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(18000) });
-      console.log('BRON', response.status, response.url, response.headers.get('content-type'));
-      if (!response.ok) return;
-      if (response.headers.get('content-type')?.includes('pdf')) {
-        const path = `/tmp/rick-honda-${index}.pdf`;
-        await fs.writeFile(path, new Uint8Array(await response.arrayBuffer()));
-        const pdf = execFileSync('pdftotext', ['-layout', path, '-'], { encoding: 'utf8' });
-        console.log('PDF', pdf.split('\n').filter(line => /CB500F|Maintenance Schedule|Chain Slack|Air Pressure|Tire pressure|Fuel Tank|Oil Capacity|189 kg|35 kW|24,000|12,000|6,000/.test(line)).slice(0, 65).join('\n'));
-        return;
+      page.on('response', r => { if (/asset.*mrb|tax|motorrijtuig|tarief|\.json/.test(r.url())) console.log('BRONNET',r.status(),r.url()); });
+      await page.goto(url,{waitUntil:'domcontentloaded',timeout:16000});
+      await page.waitForTimeout(1400);
+      console.log('BRONVELDEN',url,JSON.stringify(await page.locator('select').evaluateAll(items=>items.map(s=>({id:s.id, name:s.name, options:[...s.options].map(x=>[x.value,x.text]).slice(0,40)})))));
+      console.log('BRONLINKS',url,JSON.stringify((await page.getByRole('link').evaluateAll(items=>items.map(a=>[a.textContent.trim(),a.href]))).filter(x=>/500|2020|PDF|catalog|proceed|manual|europe/i.test(x.join(' '))).slice(0,30)));
+      console.log('BRONTEKST',url,(await page.locator('body').innerText()).slice(0,1750));
+      if(url.includes('belastingdienst')) {
+        const motor = page.getByText('Motor',{exact:true}).first();
+        if (await motor.isVisible()) {
+          await motor.click({timeout:1500});
+          console.log('BRONMOTOR', (await page.locator('body').innerText()).slice(0,3500));
+        }
       }
-      const html = await response.text();
-      const anchors = [...html.matchAll(/(?:href|src)="([^"]+)"/ig)].map(m => m[1])
-        .filter(link => /cb500|handleiding|rates|mrb|motorfiets|\.pdf|script.*\.js/i.test(link));
-      console.log('BRONLINKS', response.url, anchors.slice(0, 25).join(' '));
-      console.log('DATA', html.split('\n').filter(line => /cb500f|hondamotopub|MRB-reken|motorrijtuigenbelasting.*src|rekenhulp|mrbCalculator/i.test(line)).map(x=>x.trim().slice(0,320)).slice(0,24).join(' | '));
-      console.log('SCRIPTS', [...html.matchAll(/<script[^>]+src="([^"]+)"/ig)].slice(-12).map(m=>m[1]).join(' '));
-      console.log('BRONTITEL', html.match(/<title[^>]*>[^<]+/i)?.[0]);
     } catch (error) {
-      console.log('BRONFOUT', url, error.message);
-    }
+      console.log('BRONFOUT',url,error.message.slice(0,250));
+    } finally { await page.close(); }
   }));
 });
