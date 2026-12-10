@@ -7,12 +7,12 @@ function isRecipe(recipe) {
   return isRecord(recipe) &&
     [recipe.id, recipe.title, recipe.emoji].every(isText) &&
     typeof recipe.own === 'boolean' &&
-    isNumberAtLeast(recipe.n, 1) &&
-    isNumberAtLeast(recipe.price, 0) &&
-    isNumberAtLeast(recipe.time, 1) &&
+    (recipe.n === null || isNumberAtLeast(recipe.n, 1)) &&
+    (recipe.price === null || isNumberAtLeast(recipe.price, 0)) &&
+    (recipe.time === null || isNumberAtLeast(recipe.time, 1)) &&
     isListOf(recipe.steps, isText) &&
     isListOf(recipe.ingredients, ingredient => Array.isArray(ingredient) &&
-      ingredient.length === 3 && Number.isFinite(ingredient[0]) && ingredient[0] > 0 &&
+      ingredient.length === 3 && (ingredient[0] === null || (Number.isFinite(ingredient[0]) && ingredient[0] > 0)) &&
       isText(ingredient[1]) && isText(ingredient[2]));
 }
 
@@ -88,7 +88,7 @@ async function restore() {
 }
 
 function backup() {
-  const data = JSON.stringify({ format: 'recepten', version: 1, data: db }, null, 2);
+  const data = JSON.stringify({ format: 'recepten', version: 1, data: { ...db, offers: db.offers ?? [] } }, null, 2);
   const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
   const link = document.createElement('a');
   link.href = url;
