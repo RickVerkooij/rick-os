@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#16191e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icons/motor-192.png">
+  <link rel="icon" href="./icons/motor-192.png">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs"></script>
+  <title>Mijn Motor</title>
+</head>
+<body>
+  <header class="top shell">
+    <div><h1>Mijn Motor</h1><p id="subtitle">Honda CB500F</p></div>
+    <button id="theme" type="button" aria-label="Wissel lichte en donkere weergave" data-action="theme">◐</button>
+  </header>
+  <main id="view" class="shell" aria-busy="true"><p>Garage laden…</p></main>
+  <nav id="nav" aria-label="Hoofdnavigatie"></nav>
+  <div id="status" role="status" aria-live="polite"></div>
+  <dialog id="modal"></dialog>
+  <section id="print" aria-label="Verkoopoverzicht"></section>
+  <noscript>Mijn Motor heeft JavaScript nodig om je garage op dit apparaat bij te houden.</noscript>
+</body>
+</html>
