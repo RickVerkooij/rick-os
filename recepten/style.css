@@ -100,3 +100,4 @@ dialog {
 dialog::backdrop { background: #18251eb0; }
 dialog .section-head { margin-top: 0; }
 dialog li { margin-block: .45rem; }
+.credits > span { display: block; }

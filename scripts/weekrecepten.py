@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from fractions import Fraction
 from html.parser import HTMLParser
 from pathlib import Path
+from random import Random
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
@@ -172,7 +173,10 @@ def tags_for(items):
     return [tag for tag, pattern in patterns.items() if re.search(pattern, text)]
 
 
-def parse_recipe(page, category):
+def parse_recipe(page):
+    title = page["title"].split(":", 1)[-1]
+    if re.search(r"\b(chai|tea|coffee|juice|smoothie|cocktail|cake|cookies?|ice cream|frosting|bread|canning)\b", title, re.I):
+        return None
     parsed = api(BOOK, action="parse", pageid=page["pageid"], prop="text|revid", disableeditsection=1)["parse"]
     document = CookbookHTML()
     document.feed(parsed["text"])
@@ -188,8 +192,18 @@ def parse_recipe(page, category):
     tags = tags_for(ingredients)
     if not set(tags).intersection({"vullend", "eiwitbron", "groenten"}):
         return None
+    cuisine = next((name for pattern, name in [
+        (r"chinese|cantonese|korean|japanese", "Oost-Azië"),
+        (r"indonesian|thai|vietnamese|filipino", "Zuidoost-Azië"),
+        (r"indian|pakistani|bengali|sri lankan", "Zuid-Azië"),
+        (r"nigerian|ethiopian|ghanaian|moroccan", "Afrika"),
+        (r"mexican|peruvian|brazilian|colombian", "Latijns-Amerika"),
+        (r"lebanese|persian|turkish|iranian|middle eastern", "Midden-Oosten"),
+        (r"italian|french|spanish|greek|german|polish|british", "Europa"),
+    ] if re.search(rf"\b(?:{pattern})\b", title, re.I)), "")
+    category = cuisine or next((tag.capitalize() for tag in tags if tag not in {"eiwitbron", "groenten", "vullend"}), "Wereldkeuken")
     return {
-        "id": f"wiki-{page['pageid']}", "title": page["title"].split(":", 1)[-1],
+        "id": f"wiki-{page['pageid']}", "title": title,
         "emoji": "🍽️", "own": False, "n": servings, "price": estimated_price(ingredients, servings),
         "time": minutes if minutes and minutes < 720 else None,
         "ingredients": ingredients, "steps": steps, "tags": tags, "category": category,
@@ -197,7 +211,7 @@ def parse_recipe(page, category):
     }
 
 
-def attach_photo(recipe, page, location):
+def matching_photo(page):
     file = page["pageimage"]
     if not re.search(r"\.jpe?g$", file, re.I):
         return False
@@ -206,8 +220,11 @@ def attach_photo(recipe, page, location):
         return False
     title = page["title"].split(":", 1)[-1].lower()
     words = set(re.findall(r"[a-z]{4,}", title)) - {"with", "style", "recipe", "cookbook"}
-    if not any(word in file.lower() for word in words):
-        return False
+    return any(word in file.lower() for word in words)
+
+
+def attach_photo(recipe, page, location):
+    file = page["pageimage"]
     pages = api(COMMONS, action="query", titles=f"File:{file}", prop="imageinfo",
                 iiprop="url|extmetadata", iiurlwidth=960,
                 iiextmetadatafilter="Artist|LicenseShortName|LicenseUrl")["query"]["pages"]
@@ -255,6 +272,24 @@ def candidates(namespace):
     return groups
 
 
+def browse_cookbook(namespace, week):
+    options = dict(action="query", generator="allpages", gapnamespace=namespace,
+                   gaplimit=100, prop="pageimages", piprop="name", pilicense="free")
+    if namespace == 0:
+        options["gapprefix"] = "Cookbook:"
+    pages = []
+    continuation = {}
+    for _ in range(45):
+        data = api(BOOK, **options, **continuation)
+        pages.extend(page for page in data.get("query", {}).get("pages", []) if page.get("pageimage"))
+        continuation = data.get("continue")
+        if not continuation:
+            break
+    Random(week).shuffle(pages)
+    print(f"Aanvullende kandidaten uit het live kookboek: {len(pages)}", flush=True)
+    return deque(pages)
+
+
 def restore_week(previous, location):
     for recipe in previous["recipes"]:
         path = recipe["photo"]["path"]
@@ -281,29 +316,38 @@ def generate(output, force=False):
     groups = candidates(namespace)
     print("Kandidaten met een hoofdafbeelding:", ", ".join(f"{name}={len(items)}" for name, items in groups), flush=True)
     history = previous.get("history", [])[-51:]
-    seen = {key for entry in history for key in entry["ids"]}
+    seen = {key for entry in history[-8:] for key in entry["ids"]}
     seen.update(item["id"] for item in previous.get("recipes", []))
+    used_names = {item["title"].casefold() for item in previous.get("recipes", [])}
     checked = set(seen)
     recipes = []
+
+    def consider(page):
+        if not page["title"].startswith("Cookbook:") or "/" in page["title"]:
+            return
+        key = f"wiki-{page['pageid']}"
+        if key in checked or not matching_photo(page):
+            return
+        checked.add(key)
+        try:
+            recipe = parse_recipe(page)
+            if recipe and recipe["title"].casefold() not in used_names and attach_photo(recipe, page, photos):
+                recipes.append(recipe)
+                used_names.add(recipe["title"].casefold())
+                print(f"{len(recipes)}. {recipe['title']} ({recipe['category']})", flush=True)
+        except (HTTPError, URLError, TimeoutError, ValueError, KeyError) as error:
+            print(f"Bron overgeslagen: {page['title']} ({error})", file=sys.stderr)
+        time.sleep(.15)
+
     while any(items for _, items in groups) and len(recipes) < TARGET:
-        for category, items in groups:
-            if not items or len(recipes) >= TARGET:
-                continue
-            page = items.popleft()
-            if not page["title"].startswith("Cookbook:") or "/" in page["title"]:
-                continue
-            key = f"wiki-{page['pageid']}"
-            if key in checked:
-                continue
-            checked.add(key)
-            try:
-                recipe = parse_recipe(page, category)
-                if recipe and attach_photo(recipe, page, photos):
-                    recipes.append(recipe)
-                    print(f"{len(recipes)}. {recipe['title']} ({category})", flush=True)
-            except (HTTPError, URLError, TimeoutError, ValueError, KeyError) as error:
-                print(f"Bron overgeslagen: {page['title']} ({error})", file=sys.stderr)
-            time.sleep(.15)
+        for _, items in groups:
+            if items and len(recipes) < TARGET:
+                consider(items.popleft())
+    if len(recipes) < TARGET:
+        for page in browse_cookbook(namespace, week):
+            consider(page)
+            if len(recipes) >= TARGET or len(checked - seen) > 230:
+                break
     if len(recipes) < MINIMUM:
         raise ValueError(f"Slechts {len(recipes)} bruikbare recepten. Het vorige aanbod blijft gepubliceerd.")
     return {"week": week, "recipes": recipes, "history": [*history, {"week": week, "ids": [r["id"] for r in recipes]}]}

@@ -43,3 +43,9 @@ De bestaande app staat op `/rick-os/recepten/`. Gebruik voor toekomstige apps de
 - Voer gewone appontwikkeling en updates zelfstandig uit via de bestaande test-, PR-, auto-merge- en publicatieworkflow. Vraag daarvoor geen handmatige review of toestemming.
 - GitHub vereist de bestaande Actions-check. Zolang dezelfde repository de definitie van die check bevat en er geen onafhankelijke reviewer is, geldt het verbod op het aanpassen of omzeilen van die check ook als instructie aan Codex. Een groene check verifieert de inhoud van de workflow niet onafhankelijk.
 - Appmappen op dezelfde GitHub Pages-origin delen browseropslag. Gebruik unieke opslagsleutels en cacheprefixen om botsingen te voorkomen. Gebruik afzonderlijke origins als apps elkaars gegevens niet mogen kunnen lezen. Verstuur persoonlijke gegevens nooit stilzwijgend naar een externe dienst.
+
+## Weekaanbod van Recepten
+
+- GitHub Actions ververst het openbare weekaanbod op maandag om 05.23 UTC en publiceert het samen met de geteste Pages-build. Handmatige runs en gewone publicaties op `main` hergebruiken een geldig aanbod uit dezelfde week. Het aanbod bevat minstens 15 recepten met een herleidbare bron en fotolicentie. Bij onvoldoende aanbod blijft de vorige Pages-publicatie beschikbaar.
+- `scripts/weekrecepten.py` zoekt actuele kandidaten in het Engelstalige Wikibooks-kookboek en controleert foto's via Wikimedia Commons. Sla bronrevisie, maker en licentie op. Gebruik geen foto als de koppeling met het gerecht of de herkomst onzeker is.
+- Sla overgenomen recepten, beoordelingen en voorkeuren lokaal op. De publicatieworkflow kent deze gegevens niet. Rekenprijzen zijn expliciete modelaannames, geen gemeten supermarktprijzen. Toon onbekende waarden als onbekend. Verzin geen voedingswaarden, porties of brongegevens.

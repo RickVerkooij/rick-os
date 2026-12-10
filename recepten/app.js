@@ -55,8 +55,8 @@ function credits(recipe) {
   const source = safeWikiURL(recipe.source.url, 'en.wikibooks.org');
   const photo = safeWikiURL(recipe.photo?.url, 'commons.wikimedia.org');
   const license = safeWikiURL(recipe.photo?.licenseURL, 'creativecommons.org');
-  const sourceLink = source ? `<a href="${esc(source)}" target="_blank" rel="noopener noreferrer">Wikibooks · origineel (Engels)</a>` : '';
-  const photoLink = photo ? `<a href="${esc(photo)}" target="_blank" rel="noopener noreferrer">${esc(recipe.photo.author || 'Wikimedia Commons')}</a> · ${license ? `<a href="${esc(license)}" target="_blank" rel="noopener noreferrer">${esc(recipe.photo.license)}</a>` : esc(recipe.photo.license)}` : '';
+  const sourceLink = source ? `<a href="${esc(source)}" target="_blank" rel="noopener noreferrer">Wikibooks · origineel (Engels)</a> <span>Tekst: Wikibooks-bijdragers · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a></span>` : '';
+  const photoLink = photo && !recipe.personalPhoto ? `<a href="${esc(photo)}" target="_blank" rel="noopener noreferrer">${esc(recipe.photo.author || 'Wikimedia Commons')}</a> · ${license ? `<a href="${esc(license)}" target="_blank" rel="noopener noreferrer">${esc(recipe.photo.license)}</a>` : esc(recipe.photo.license)}` : '';
   return `<div class="credits">${sourceLink}${photoLink ? `<span>Foto: ${photoLink}</span>` : ''}</div>`;
 }
 function cost(recipe) {
@@ -133,9 +133,11 @@ function recommendations() {
 }
 
 function photoMarkup(recipe) {
-  const photo = localPhoto(recipe);
+  const personal = /^data:image\/jpeg;base64,[a-z0-9+/=]+$/i.test(recipe.personalPhoto || '') ? recipe.personalPhoto : '';
+  const publicPhoto = localPhoto(recipe);
+  const photo = personal || (publicPhoto ? `./${publicPhoto}` : '');
   return `<div class="food-photo${photo ? '' : ' photo-missing'}">${photo
-    ? `<img src="./${photo}" alt="${esc(recipe.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
+    ? `<img src="${esc(photo)}" alt="${esc(recipe.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
     : '<span>Geen foto beschikbaar</span>'}</div>`;
 }
 function card(recipe) {
@@ -161,7 +163,7 @@ function preferencesView() {
   return `<h2>Jouw voorkeuren</h2>
   <form id="preferences" class="card panel">
     <div class="fields">
-      <label>Budget per persoon (€)<input name="budget" type="number" step=".1" min="0" max="99" required value="${p.budget}"></label>
+      <label>Budget per persoon (€)<input name="budget" type="number" step=".1" min="1" max="99" required value="${p.budget}"></label>
       <label>Personen<input id="people" name="people" type="number" min="1" max="30" required value="${p.people}"></label>
       <label>Maximale minuten<input name="time" type="number" min="10" max="360" required value="${p.time}"></label>
     </div>
@@ -206,7 +208,7 @@ function render() {
     </div>${tab === 'Mijn recepten' ? action('+ Eigen recept', 'edit', '', 'class="primary"') : ''}</div>
     ${recipes.length ? `<div class="grid">${recipes.map(card).join('')}</div>` :
     `<p class="card panel" role="status">${tab === 'Nieuw'
-      ? (loading ? 'Weekaanbod ophalen…' : feed?.recipes.length ? 'Je hebt alle recepten uit dit aanbod al bekeken of bewaard.' : 'Er is nog geen weekaanbod beschikbaar. Probeer het later met internet.')
+      ? (loading ? 'Weekaanbod ophalen…' : feed?.recipes.length ? 'Je hebt alle recepten uit dit aanbod al bewaard of verborgen.' : 'Er is nog geen weekaanbod beschikbaar. Probeer het later met internet.')
       : 'Hier staan straks je recepten.'}</p>`}`;
 }
 
@@ -222,7 +224,7 @@ function details() {
   $('modal').innerHTML = `<div class="section-head"><h2>${esc(recipe.title)}</h2>${action('Sluiten', 'close')}</div>
     <p class="meta">${cost(recipe)} · ${duration(recipe)}${recipe.n && recipe.price !== null ? ` · ca. ${money.format(recipe.price * portions)} totaal` : ''}</p>
     ${credits(recipe)}
-    ${recipe.source ? '<p class="muted">Bronrecept in het Engels. Aantallen zijn overgenomen waar de bron ze vermeldt.</p>' : ''}
+    ${recipe.source ? '<p class="muted">Bronrecept in het Engels. De tekstindeling is aangepast. Aantallen en tijden staan erbij wanneer de bron ze vermeldt. Een bedrag is een modelraming, geen winkelprijs.</p>' : ''}
     <div class="actions">${recipe.n ? `${action('−', 'portion-down', '', 'aria-label="Minder porties"')}<strong>${portions} personen</strong>${action('+', 'portion-up', '', 'aria-label="Meer porties"')}` : '<span>Geen porties vermeld bij de bron</span>'}</div>
     <h3>Ingrediënten</h3>
     ${recipe.ingredients.map(ingredient => `<label class="check"><input type="checkbox"> ${esc(ingredientText(ingredient, recipe))}</label>`).join('')}
@@ -249,11 +251,33 @@ function recipeForm(id) {
       <label>Ingrediënten <small>Per regel: hoeveelheid; eenheid; naam. Een vrije tekstregel kan ook.</small>
         <textarea name="ingredients" rows="5" required placeholder="200; g; pasta">${esc(ingredients)}</textarea></label>
       <label>Bereiding <small>Eén stap per regel.</small><textarea name="steps" rows="5" required>${esc(recipe?.steps.join('\n'))}</textarea></label>
+      <label>Eigen foto (optioneel)<input name="photo" type="file" accept="image/*"><small>De foto blijft op dit apparaat en gaat mee in je back-up.</small></label>
+      ${recipe?.personalPhoto ? '<label class="check"><input name="removePhoto" type="checkbox"> Verwijder eigen foto</label>' : ''}
       <button class="primary">Bewaren</button><p role="status" id="recipe-status"></p>
     </form>`;
   if (!$('modal').open) $('modal').showModal();
 }
-function saveForm(form) {
+async function resizePhoto(file) {
+  if (file.size > 25_000_000) throw new Error('Afbeelding is te groot');
+  const bitmap = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 960 / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const photo = canvas.toDataURL('image/jpeg', 0.76);
+    if (photo.length > 250_000) throw new Error('Afbeelding is te groot');
+    return photo;
+  } finally {
+    bitmap.close();
+  }
+}
+
+async function saveForm(form) {
   const lines = value => value.split('\n').map(line => line.trim()).filter(Boolean);
   const fields = new FormData(form);
   const ingredients = lines(fields.get('ingredients')).map(line => {
@@ -271,6 +295,20 @@ function saveForm(form) {
   if (!isRecipe(next) || !next.title || !ingredients.length || !next.steps.length) {
     $('recipe-status').textContent = 'Controleer de naam, ingrediënten en bereiding. Gebruik positieve hoeveelheden.';
     return;
+  }
+  const file = fields.get('photo');
+  if (fields.has('removePhoto')) delete next.personalPhoto;
+  if (file?.size) {
+    const submit = form.querySelector('button[type="submit"], button:not([type])');
+    submit.disabled = true;
+    try {
+      next.personalPhoto = await resizePhoto(file);
+    } catch {
+      $('recipe-status').textContent = 'Deze afbeelding kon niet worden verwerkt. Kies een kleinere JPEG- of PNG-foto.';
+      return;
+    } finally {
+      submit.disabled = false;
+    }
   }
   if (setRecipes(previous ? db.recipes.map(recipe => recipe.id === next.id ? next : recipe) : [...db.recipes, next])) {
     $('modal').close();
@@ -347,6 +385,13 @@ document.addEventListener('click', event => {
   render();
 });
 
+document.addEventListener('error', event => {
+  const container = event.target.closest?.('.food-photo');
+  if (!container) return;
+  container.textContent = 'Foto tijdelijk niet beschikbaar';
+  container.classList.add('photo-missing');
+}, true);
+
 document.addEventListener('change', event => {
   const field = event.target;
   if (field.id === 'restorefile') void restore();
@@ -360,7 +405,7 @@ document.addEventListener('change', event => {
 });
 document.addEventListener('submit', event => {
   event.preventDefault();
-  if (event.target.id === 'recipe-form') saveForm(event.target);
+  if (event.target.id === 'recipe-form') void saveForm(event.target);
   if (event.target.id === 'preferences') {
     const data = new FormData(event.target);
     update({ ...db, settings: { ...db.settings, budget: Number(data.get('budget')), people: Number(data.get('people')),
