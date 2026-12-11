@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101e38">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://*.marktplaats.nl https://*.marktplaats.com https://*.ebayimg.com; object-src 'none'; base-uri 'none'; form-action 'none';">
+  <title>Koopjesjager</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icons/app-180.png">
+  <link rel="icon" href="./icons/app-192.png">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <header class="top"><div><img src="./icons/app-192.png" alt="" width="42" height="42"><span>Koopjesjager</span></div><button type="button" class="icon" data-tab="Meldingen" aria-label="Meldingen"><span aria-hidden="true">♧</span><small id="unread"></small></button></header>
+  <main id="view"></main>
+  <nav aria-label="Hoofdnavigatie" id="nav"></nav>
+  <dialog id="modal"><div id="modal-content"></div></dialog>
+  <div id="status" role="status"></div>
+</body>
+</html>
