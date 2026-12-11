@@ -51,6 +51,7 @@ jobs:
         if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         run: |
           python3 scripts/weekrecepten.py dist/rick-os/recepten
+          python3 scripts/prijzen.py dist/rick-os/recepten
           sha=$(sha256sum dist/rick-os/recepten/weekaanbod.json | cut -d ' ' -f 1)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
