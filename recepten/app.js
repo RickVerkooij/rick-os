@@ -80,9 +80,62 @@ function credits(recipe) {
   const photoLink = photo && !recipe.personalPhoto ? `<a href="${esc(photo)}" target="_blank" rel="noopener noreferrer">${esc(recipe.photo.author || 'Wikimedia Commons')}</a> · ${license ? `<a href="${esc(license)}" target="_blank" rel="noopener noreferrer">${esc(recipe.photo.license)}</a>` : esc(recipe.photo.license)}` : '';
   return `<div class="credits">${sourceLink}${photoLink ? `<span>Foto: ${photoLink}</span>` : ''}</div>`;
 }
-function cost(recipe) {
-  return recipe.price === null ? 'Kosten onbekend' : `ca. ${money.format(recipe.price)} p.p.`;
+const products = new Map(ahProducts.flatMap(p => p.names.map(name => [name, p])));
+
+function enteredPrice(recipe) {
+  // Older backups include the original hard-coded prices of the six starter recipes.
+  const starter = base.find(item => item.id === recipe.id);
+  return !recipe.manualPrice && starter?.price === recipe.price ? null : recipe.price;
 }
+
+function ingredientCost([amount, unit, name]) {
+  if (!(amount > 0)) return null;
+  name = name.trim().toLowerCase();
+  unit = unit.trim().toLowerCase();
+  if (name === 'water' && ['ml', 'l'].includes(unit)) return { value: 0 };
+  const product = products.get(name);
+  if (!product) return null;
+  if (unit === 'kg' || unit === 'l') {
+    amount *= 1000;
+    unit = unit === 'kg' ? 'g' : 'ml';
+  }
+  const size = product.units[unit];
+  return typeof size === 'number' ? { value: amount * product.price / size, product } : null;
+}
+
+function estimate(recipe) {
+  const manual = enteredPrice(recipe);
+  if (manual != null) return { price: manual };
+  if (!recipe.n || !recipe.ingredients.length) return { price: null };
+  const lines = recipe.ingredients.map(ingredientCost);
+  const subtotal = lines.reduce((sum, line) => sum + (line?.value ?? 0), 0);
+  const complete = lines.every(Boolean);
+  return { lines, price: complete ? subtotal / recipe.n : null, subtotal };
+}
+
+function cost(recipe, quote = estimate(recipe)) {
+  if (quote.price === null) return quote.subtotal
+    ? `Deels bekend · ${money.format(quote.subtotal / recipe.n)} p.p. + overige ingrediënten`
+    : 'Kosten onbekend';
+  return `ca. ${money.format(quote.price)} p.p.`;
+}
+
+function priceInfo(recipe, quote) {
+  if (!quote.lines) return '';
+  const dates = quote.lines.map(line => line?.product?.date).filter(Boolean).sort();
+  if (!dates.length) return '';
+  const rows = quote.lines.map((line, i) => {
+    const name = esc(recipe.ingredients[i][2]);
+    if (!line) return `<li>${name} · prijs onbekend</li>`;
+    const p = line.product;
+    return `<li>${name} · ${money.format(line.value * portions / recipe.n)}
+      ${p ? `<br><a href="https://www.ah.nl/producten/product/wi${p.id}" target="_blank" rel="noopener">${esc(p.title)}</a> · ${money.format(p.price)} / ${esc(p.size)} (${p.date})` : ''}</li>`;
+  });
+  return `<details><summary>Richtprijzen Albert Heijn · vanaf ${dates[0]}</summary>
+    <p>Voor ${portions} personen, alleen de gebruikte hoeveelheden. Vergelijkbare producten, stuksgewichten, lepels en uitlekgewichten zijn benaderingen.</p>
+    <ul>${rows.join('')}</ul></details>`;
+}
+
 function duration(recipe) {
   return recipe.time === null ? 'Tijd onbekend' : `${recipe.time} min`;
 }
@@ -163,7 +216,8 @@ function recommendations() {
     const tags = recipeTags(recipe);
     const matches = saved.ingredients.filter(tag => tags.includes(tag)).length;
     const history = tags.reduce((score, tag) => score + Math.max(-2, Math.min(2, affinity.get(tag) || 0)), 0);
-    const score = matches * 2 + history + (recipe.price !== null && recipe.price <= saved.budget ? 4 : 0) +
+    const { price } = estimate(recipe);
+    const score = matches * 2 + history + (price !== null && price <= saved.budget ? 4 : 0) +
       (recipe.time !== null && recipe.time <= saved.time ? 3 : 0) +
       (saved.protein && tags.includes('eiwitbron') ? 3 : 0) +
       (saved.vegetables && tags.includes('groenten') ? 3 : 0) +
@@ -296,8 +350,10 @@ function ingredientText(ingredient, recipe) {
 function details() {
   const recipe = recipeById(currentId);
   if (!recipe) return;
+  const quote = estimate(recipe);
   $('modal').innerHTML = `<div class="section-head"><h2>${esc(recipe.title)}</h2>${action('Sluiten', 'close')}</div>
-    <p class="meta">${cost(recipe)} · ${duration(recipe)}${recipe.n && recipe.price !== null ? ` · ca. ${money.format(recipe.price * portions)} totaal` : ''}</p>
+    <p class="meta">${cost(recipe)} · ${duration(recipe)}${recipe.n && quote.price !== null ? ` · ca. ${money.format(quote.price * portions)} totaal` : ''}</p>
+    ${priceInfo(recipe, quote)}
     ${credits(recipe)}
     ${localPhoto(recipe) || recipe.personalPhoto || Number.isInteger(recipe.illustration) || originalImageIndex(recipe) >= 0 ? photoMarkup(recipe) : ''}
     ${recipe.source?.kookversie
@@ -327,7 +383,7 @@ function recipeForm(id) {
       <label>Naam<input name="title" type="text" required maxlength="160" value="${esc(recipe?.title)}"></label>
       <div class="fields">
         <label>Personen<input name="people" type="number" min="1" max="100" value="${recipe ? (recipe.n ?? '') : 1}"></label>
-        <label>Prijs p.p. (€)<input name="price" type="number" min="0" step=".01" value="${recipe?.price ?? ''}"></label>
+        <label>Prijs p.p. (€) · leeg voor AH<input name="price" type="number" min="0" step=".01" value="${recipe ? enteredPrice(recipe) ?? '' : ''}"></label>
         <label>Minuten<input name="time" type="number" min="1" max="1440" value="${recipe?.time ?? ''}"></label>
       </div>
       <label>Ingrediënten <small>Per regel: hoeveelheid; eenheid; naam. Een vrije tekstregel kan ook.</small>
@@ -371,7 +427,7 @@ async function saveForm(form) {
   const numeric = key => fields.get(key) === '' ? null : Number(fields.get(key));
   const next = {
     ...previous, id: previous?.id || `own${crypto.randomUUID()}`, own: true, emoji: previous?.emoji || '🍽️',
-    title: fields.get('title').trim(), n: numeric('people'), price: numeric('price'), time: numeric('time'),
+    title: fields.get('title').trim(), n: numeric('people'), price: numeric('price'), manualPrice: numeric('price') !== null, time: numeric('time'),
     ingredients, steps: lines(fields.get('steps'))
   };
   if (!isRecipe(next) || !next.title || (!next.source?.linkOnly && (!ingredients.length || !next.steps.length))) {
