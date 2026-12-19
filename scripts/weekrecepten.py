@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 
 from kookversies import complete
 
+WEEK_LIMIT = 5
 LIVE = "https://rickverkooij.github.io/rick-os/recepten/weekaanbod.json"
 AGENT = "RickOSWeekrecepten/1.0 (https://github.com/RickVerkooij/rick-os)"
 SOURCES = {
@@ -257,14 +258,14 @@ def generate():
     history = previous.get("history", [])[-8:]
     if previous.get("week") == week and previous.get("kind") == "nl-bronnen":
         completed = [version for item in previous["recipes"] if (version := complete(item))]
-        if len(completed) >= 15:
-            return {**previous, "recipes": completed}
+        if completed:
+            return {**previous, "recipes": completed[:WEEK_LIMIT]}
     seen = {key for entry in history[-5:] for key in entry["ids"]}
     titles, recipes = set(), []
     with ThreadPoolExecutor(max_workers=len(SOURCES)) as pool:
         groups = dict(zip(SOURCES, map(iter, pool.map(discover, SOURCES))))
     inspected = 0
-    while groups and len(recipes) < 17 and inspected < 85:
+    while groups and len(recipes) < WEEK_LIMIT and inspected < 85:
         for host, group in tuple(groups.items()):
             candidate = next(group, None)
             if candidate is None:
@@ -289,10 +290,8 @@ def generate():
             seen.add(key)
             recipes.append(recipe)
             print(f"{len(recipes)}. {recipe['title']} · {recipe['time']} min · {url}", flush=True)
-            if len(recipes) >= 17:
+            if len(recipes) >= WEEK_LIMIT:
                 break
-    if len(recipes) < 15:
-        raise ValueError(f"Slechts {len(recipes)} volledige Nederlandstalige kookversies samengesteld; het vorige aanbod blijft live.")
     return {"kind": "nl-bronnen", "week": week, "recipes": recipes,
             "history": [*history, {"week": week, "ids": [item["id"] for item in recipes]}]}
 

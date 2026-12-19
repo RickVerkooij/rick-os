@@ -46,7 +46,7 @@ De bestaande app staat op `/rick-os/recepten/`. Gebruik voor toekomstige apps de
 
 ## Weekaanbod van Recepten
 
-- GitHub Actions ververst het openbare weekaanbod op maandag om 05.23 UTC. Bij minder dan 15 geverifieerde Nederlandstalige aanraders blijft de vorige Pages-publicatie beschikbaar.
+- GitHub Actions ververst het openbare weekaanbod op maandag om 05.23 UTC. Publiceer maximaal vijf geverifieerde Nederlandstalige aanraders per week. Vul een kleiner aanbod nooit aan met eerdere gerechten.
 - `scripts/weekrecepten.py` zoekt publiek vindbare recepten bij Nederlandstalige uitgevers. Selecteer herkenbare, betaalbare hoofdgerechten met onder meer kip, gehakt, pasta, rijst, aardappelen en groenten. Geef voorkeur aan een door de uitgever vermelde bereidingstijd tot 45 minuten. Spreid de keuze over meerdere bronnen en houd de originele receptlink zichtbaar.
 - Neem uit andere websites alleen bronlinks, namen en feitelijke metadata op. Laat bereiding en foto's bij de oorspronkelijke site als voor hergebruik geen toestemming is vastgesteld. Verzin geen prijzen, bereidingstijden, porties of voedingswaarden.
 - Laat persoonlijke voorkeuren, beoordelingen en opgeslagen recepten lokaal. Behoud bestaande opgeslagen recepten, foto's en persoonlijke bewerkingen bij een bronwissel.
